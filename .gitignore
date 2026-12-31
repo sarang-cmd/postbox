@@ -11,3 +11,10 @@ coverage
 dist
 .cache
 .DS_Store
+
+# Generated at build time by scripts/render-assets.mjs (npm run prebuild)
+public/og.png
+public/favicon.ico
+public/favicon.svg
+src/app/apple-icon.png
+src/app/favicon.ico
