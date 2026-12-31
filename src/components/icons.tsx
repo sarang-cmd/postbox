@@ -112,7 +112,7 @@ export function CheckIcon(props: IconProps) {
 export function TrashIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
-      <path d="M4.5 7h15M9.5 7V9.5h5V7M6.5 7l.8 11.2c.1 1 .9 1.8 1.9 1.8h5.6c1 0 1.8-.8 1.9-1.8L17.5 7" />
+      <path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.8 11.2c.1 1 .9 1.8 1.9 1.8h5.6c1 0 1.8-.8 1.9-1.8L17.5 7" />
       <path d="M10 11v5M14 11v5" />
     </svg>
   );
