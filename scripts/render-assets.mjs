@@ -1,6 +1,7 @@
-// Renders public/og.png (1200x630), docs/social-preview.png (1280x640), src/app/apple-icon.png (180x180) and favicon files.
+// Renders public/og.png (1200x630), docs/social-preview.png (1280x640), src/app/apple-icon.png (180x180) and src/app/favicon.ico.
+// The mark matches src/app/icon.svg and is drawn on whole pixels at 16, 32 and 48 so the tab icon stays crisp.
 // Uses @napi-rs/canvas so it runs on machines without a browser. Fonts are fetched once into .cache/fonts.
-// Runs automatically before every build (npm run prebuild). The outputs are generated files and are not committed.
+// Runs automatically before every build (npm run prebuild). The generated icon files are not committed.
 // Run by hand with: node scripts/render-assets.mjs
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -42,7 +43,42 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawMark(ctx, x, y, size) {
+function drawMark(ctx, x, y, size, { rounded = true } = {}) {
+  ctx.save();
+  if (rounded) {
+    roundRect(ctx, x, y, size, size, size * 0.25);
+  } else {
+    // Apple masks the touch icon itself, so the tile must fill the whole square.
+    ctx.beginPath();
+    ctx.rect(x, y, size, size);
+  }
+  ctx.fillStyle = "#FF5A36";
+  ctx.fill();
+  // Envelope and fold sit on a 64-unit grid: at 16 px every edge falls on a whole pixel.
+  roundRect(ctx, x + 0.1875 * size, y + 0.25 * size, 0.625 * size, 0.5 * size, 0.0625 * size);
+  ctx.fillStyle = "#170B07";
+  ctx.fill();
+  ctx.strokeStyle = "#FF5A36";
+  ctx.lineWidth = size * 0.125;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(x + 0.1875 * size, y + 0.3125 * size);
+  ctx.lineTo(x + 0.5 * size, y + 0.5625 * size);
+  ctx.lineTo(x + 0.8125 * size, y + 0.3125 * size);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function renderIcon(size, options) {
+  const canvas = createCanvas(size, size);
+  const ctx = canvas.getContext("2d");
+  drawMark(ctx, 0, 0, size, options);
+  return canvas.toBuffer("image/png");
+}
+
+// The poster keeps the detailed brand mark used in the site header.
+function drawPosterMark(ctx, x, y, size) {
   ctx.save();
   roundRect(ctx, x, y, size, size, size * 0.234);
   ctx.fillStyle = "#FF5A36";
@@ -60,13 +96,6 @@ function drawMark(ctx, x, y, size) {
   ctx.lineTo(x + 0.758 * size, y + 0.367 * size);
   ctx.stroke();
   ctx.restore();
-}
-
-function renderIcon(size) {
-  const canvas = createCanvas(size, size);
-  const ctx = canvas.getContext("2d");
-  drawMark(ctx, 0, 0, size);
-  return canvas.toBuffer("image/png");
 }
 
 function icoFromPngs(images) {
@@ -129,7 +158,7 @@ function renderPoster(W, H) {
   ctx.translate(0, (H - 630) / 2);
 
   // Brand row
-  drawMark(ctx, 62, 48, 46);
+  drawPosterMark(ctx, 62, 48, 46);
   ctx.fillStyle = "#f3f0ea";
   ctx.font = "600 28px 'Instrument Sans'";
   ctx.textBaseline = "alphabetic";
@@ -297,10 +326,7 @@ await fs.mkdir(path.join(root, "public"), { recursive: true });
 await fs.writeFile(path.join(root, "public/og.png"), renderPoster(1200, 630));
 await fs.mkdir(path.join(root, "docs"), { recursive: true });
 await fs.writeFile(path.join(root, "docs/social-preview.png"), renderPoster(1280, 640));
-await fs.writeFile(path.join(root, "src/app/apple-icon.png"), renderIcon(180));
+await fs.writeFile(path.join(root, "src/app/apple-icon.png"), renderIcon(180, { rounded: false }));
 const icoImages = [16, 32, 48].map((size) => ({ size, data: renderIcon(size) }));
-const ico = icoFromPngs(icoImages);
-await fs.writeFile(path.join(root, "src/app/favicon.ico"), ico);
-await fs.writeFile(path.join(root, "public/favicon.ico"), ico);
-await fs.writeFile(path.join(root, "public/favicon.svg"), await fs.readFile(path.join(root, "src/app/icon.svg")));
-console.log("Rendered public/og.png, docs/social-preview.png, src/app/apple-icon.png, favicons");
+await fs.writeFile(path.join(root, "src/app/favicon.ico"), icoFromPngs(icoImages));
+console.log("Rendered public/og.png, docs/social-preview.png, src/app/apple-icon.png, src/app/favicon.ico");
