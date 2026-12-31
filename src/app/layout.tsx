@@ -34,6 +34,7 @@ function siteUrl(): string {
 const description =
   "Postbox is a hosted MCP server and dashboard that lets any agent send email for its owner through the owner's own Resend key. Allowlist only, five stamps a day, one click kill switch.";
 
+// Icon links are generated from the app files src/app/favicon.ico, src/app/icon.svg and src/app/apple-icon.png.
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
   title: {
