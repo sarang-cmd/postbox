@@ -24,7 +24,8 @@ export function OutboxCard({ outbox, isOwner }: { outbox: OutboxView[]; isOwner:
           </p>
         </div>
         <a className="btn btn-ghost btn-sm" href="/api/outbox/export" download>
-          <DownloadIcon size={15} /> Download Markdown
+          <DownloadIcon size={15} />
+          Download Markdown
         </a>
       </div>
 
