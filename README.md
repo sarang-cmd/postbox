@@ -197,7 +197,7 @@ Tests use PGlite (Postgres in process) with the real schema and service code.
 ## Project layout
 
 ```
-src/app/            pages (landing, connect, dashboard, signin, privacy, terms, abuse) and API routes
+src/app/            pages (landing, connect, dashboard, signin, privacy, terms, abuse), API routes, globals.css and pages.css (design system)
 src/components/     header, footer, connect client, dashboard cards, custom SVG icons
 src/lib/            schema, db, crypto, stamps, email, resend, obsidian, ratelimit, audit, postbox service, mcp, http, session
 src/auth.ts         Auth.js config with conditional GitHub and Google providers
@@ -222,3 +222,4 @@ Stack: Next.js 15 (App Router), React 19, Auth.js v5 (JWT sessions), Neon Postgr
 - The Obsidian mirror has been tested against a fake Obsidian MCP server (JSON and SSE), not against the owner's live Obsidian MCP address. The address must be reachable from Vercel over Streamable HTTP.
 - The UI has not been checked in a real desktop or mobile browser during the build (the build machine had no working browser). Automated HTTP checks covered pages and APIs.
 - The Obsidian mirror address is not filtered by resolved IP (loopback and private ranges are allowed). It is owner only, so the risk is limited to the owner's own account. Add a private address block once the tunnel address is settled.
+- Commit a `package-lock.json` (`npm install`, then commit it) so installs use the lockfile. Vercel currently installs from the exact pinned versions in `package.json`.
