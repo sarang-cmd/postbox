@@ -15,22 +15,38 @@ import { SiteFooter, SiteHeader } from "@/components/SiteHeader";
 const facts = [
   { value: "5 stamps", label: "a day for every free account, in one shared pool" },
   { value: "07:30", label: "Berlin time is when the stamp day resets, summer and winter" },
-  { value: "5 tools", label: "send, list, quota, allowlist add and allowlist remove" },
+  { value: "9 tools", label: "send, read, search, quota, allowlist and drafts" },
   { value: "1 address", label: "in the default allowlist: just your own email" },
 ];
 
 const tools = [
   {
     name: "send_email",
-    text: "Send one plain text email to an allowlisted recipient. Needs an idempotency_key, so a retry returns the first result and never sends twice.",
+    text: "Send an email to an allowlisted recipient, as plain text or with an HTML template. Needs an idempotency_key, so a retry returns the first result and never sends twice. Set draft: true to save a draft without sending.",
   },
   {
     name: "list_sent",
     text: "Read your recent outbox: time, recipient, subject, status and the client that spent the stamp.",
   },
   {
+    name: "get_email",
+    text: "Read one outbox entry in full, including the stored text and HTML.",
+  },
+  {
+    name: "search_sent",
+    text: "Find earlier emails by recipient or subject.",
+  },
+  {
     name: "quota_left",
     text: "See the stamps left today, the reset time and whether sending is paused.",
+  },
+  {
+    name: "get_quota",
+    text: "See the full quota: left and used today, daily limit and reset time.",
+  },
+  {
+    name: "list_allowlist",
+    text: "List every address that is allowed to receive mail.",
   },
   {
     name: "allowlist_add",
@@ -71,7 +87,7 @@ const safety = [
   {
     icon: <ShieldIcon size={19} />,
     title: "Minimal data",
-    text: "Postbox keeps recipient, subject, time, status and client. Email bodies are never stored, and neither are raw IP addresses.",
+    text: "Postbox keeps recipient, subject, body, time, status and client with your outbox. Bodies are never written to logs, and raw IP addresses are never stored.",
   },
 ];
 
@@ -88,7 +104,7 @@ export default function LandingPage() {
                 Your agent can <em>send email</em> now.
               </h1>
               <p className="hero-lede">
-                Postbox gives any MCP agent one safe job: send a plain email through your own Resend key. You choose who can
+                Postbox gives any MCP agent one safe job: send email through your own Resend key. You choose who can
                 receive. Postbox handles the stamps, the allowlist and the stop button.
               </p>
               <div className="hero-actions">
@@ -126,7 +142,7 @@ export default function LandingPage() {
                 </div>
                 <div className="postcard-subject">Notes from Dresden, week 14</div>
                 <div className="postcard-body">
-                  Three plain lines, written by an agent and sent with your key. No HTML tricks, no tracking pixels.
+                  Three plain lines, written by an agent and sent with your key. No tracking pixels, no fuss.
                 </div>
                 <div className="postcard-foot">
                   <div className="postcard-id">
@@ -216,7 +232,7 @@ export default function LandingPage() {
           <div className="wrap">
             <div className="section-head">
               <div>
-                <span className="eyebrow">The five tools</span>
+                <span className="eyebrow">The nine tools</span>
                 <h2>Small on purpose.</h2>
               </div>
               <div>

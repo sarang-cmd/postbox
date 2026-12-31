@@ -59,8 +59,10 @@ CREATE TABLE IF NOT EXISTS outbox (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   recipient text NOT NULL,
   subject text NOT NULL,
+  body text NOT NULL DEFAULT '',
+  html text,
   body_chars integer NOT NULL DEFAULT 0,
-  status text NOT NULL CHECK (status IN ('pending', 'sent', 'failed')),
+  status text NOT NULL CHECK (status IN ('pending', 'sent', 'failed', 'draft')),
   error text,
   resend_id text,
   idempotency_key text NOT NULL,
@@ -76,6 +78,34 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 CREATE INDEX IF NOT EXISTS outbox_user_created_idx ON outbox (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS outbox_user_stamp_idx ON outbox (user_id, stamp_day, status);
+
+-- Existing databases: add stored bodies and allow draft rows.
+ALTER TABLE outbox ADD COLUMN IF NOT EXISTS body text NOT NULL DEFAULT '';
+ALTER TABLE outbox ADD COLUMN IF NOT EXISTS html text;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'outbox_status_check'
+      AND conrelid = 'outbox'::regclass
+      AND pg_get_constraintdef(oid) LIKE '%draft%'
+  ) THEN
+    ALTER TABLE outbox DROP CONSTRAINT IF EXISTS outbox_status_check;
+    ALTER TABLE outbox ADD CONSTRAINT outbox_status_check CHECK (status IN ('pending', 'sent', 'failed', 'draft'));
+  END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS mcp_activity (
+  id bigserial PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_id uuid,
+  client_name text NOT NULL DEFAULT '',
+  tool text NOT NULL,
+  result text NOT NULL CHECK (result IN ('ok', 'rejected', 'failed')),
+  detail text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS mcp_activity_user_idx ON mcp_activity (user_id, id DESC);
 
 CREATE TABLE IF NOT EXISTS audit_log (
   id bigserial PRIMARY KEY,

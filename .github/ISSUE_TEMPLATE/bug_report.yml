@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in Postbox broke or behaves differently than described.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Do not paste bearer tokens, Resend keys, session cookies, email bodies or other people's addresses. Remove secrets before you add logs or screenshots.
+
+        Security problems do not belong here. Use private vulnerability reporting as described in SECURITY.md.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The shortest path that shows the problem. Include the MCP tool name and arguments with secrets removed if it is on the MCP endpoint.
+      placeholder: |
+        1. Open ...
+        2. Call send_email with ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where did it happen
+      description: The hosted site at postbox-mcp.vercel.app, a local run, the dashboard, the MCP endpoint, or the templates page.
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Agent client and browser
+      description: For example Claude Desktop, Cursor, Freebuff, or the dashboard in Chrome at 1440px. Optional.
+  - type: textarea
+    id: errors
+    attributes:
+      label: Error text or logs
+      description: The exact error line from the tool result or server log, with secrets removed. Optional.
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Before you submit
+      options:
+        - label: I removed tokens, keys, cookies, email bodies and personal data from this report.
+          required: true

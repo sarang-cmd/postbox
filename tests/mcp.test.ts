@@ -4,6 +4,7 @@ import { handleMcpRequest } from "@/lib/mcp";
 import {
   allowlistAdd,
   createToken,
+  getDashboardState,
   revokeToken,
   saveResendKey,
   setKillSwitch,
@@ -70,7 +71,7 @@ function emailPosts() {
 }
 
 describe("MCP endpoint auth", () => {
-  it("requires a valid bearer token and lists the five Postbox tools", async () => {
+  it("requires a valid bearer token and lists the nine Postbox tools", async () => {
     const { token } = await seed();
     const noAuth = await handleMcpRequest({ db, authHeader: null, body: { jsonrpc: "2.0", id: 1, method: "tools/list" }, ipHash: uniqueIpHash(), now: NOON });
     expect(noAuth.status).toBe(401);
@@ -85,7 +86,11 @@ describe("MCP endpoint auth", () => {
     expect(bodyOf(ok).result!.tools.map((t: { name: string }) => t.name)).toEqual([
       "send_email",
       "list_sent",
+      "get_email",
+      "search_sent",
       "quota_left",
+      "get_quota",
+      "list_allowlist",
       "allowlist_add",
       "allowlist_remove",
     ]);
@@ -118,9 +123,11 @@ describe("MCP protocol", () => {
 
     const list = await req(token, { jsonrpc: "2.0", id: 2, method: "tools/list" });
     const tools = bodyOf(list).result!.tools as Array<{ name: string; inputSchema: Record<string, any> }>;
-    expect(tools).toHaveLength(5);
+    expect(tools).toHaveLength(9);
     expect(tools[0].inputSchema.required).toEqual(["to", "subject", "body", "idempotency_key"]);
     expect(tools[0].inputSchema.additionalProperties).toBe(false);
+    expect(tools[0].inputSchema.properties.html.maxLength).toBe(40000);
+    expect(tools[0].inputSchema.properties.draft).toMatchObject({ type: "boolean", default: false });
 
     const unknownMethod = await req(token, { jsonrpc: "2.0", id: 3, method: "does/not/exist" });
     expect(bodyOf(unknownMethod).error?.code).toBe(-32601);
@@ -189,6 +196,172 @@ describe("MCP tools", () => {
     expect(list.content[0].text).toContain("Recent sends (1):");
     expect(list.content[0].text).toContain("sent | free@example.com | Hi from Claude | via Claude");
     expect(list.structuredContent.sends).toHaveLength(1);
+    expect(list.structuredContent.sends[0].id).toBe(first.structuredContent.id);
+  });
+
+  it("stores drafts without sending, spends no stamp and returns them from get_email", async () => {
+    const { token, user } = await seed();
+    const draft = toolOf(
+      await call(token, "send_email", {
+        to: "free@example.com",
+        subject: "Draft hello",
+        body: "Plain draft body.",
+        html: "<p>Plain <b>draft</b> body.</p>",
+        draft: true,
+        idempotency_key: "draft-1",
+      }),
+    );
+    expect(draft.isError).toBe(false);
+    expect(draft.content[0].text).toContain("Draft saved for free@example.com. No email was sent.");
+    expect(draft.structuredContent).toMatchObject({ status: "draft", draft: true, duplicate: false, stamps_left: 5, idempotency_key: "draft-1" });
+    expect(emailPosts()).toHaveLength(0);
+    expect(toolOf(await call(token, "quota_left")).structuredContent.stamps_left).toBe(5);
+
+    const again = toolOf(
+      await call(token, "send_email", { to: "free@example.com", subject: "Draft hello", body: "Plain draft body.", draft: true, idempotency_key: "draft-1" }),
+    );
+    expect(again.isError).toBe(false);
+    expect(again.structuredContent).toMatchObject({ status: "draft", duplicate: true });
+
+    const list = toolOf(await call(token, "list_sent"));
+    expect(list.content[0].text).toBe("No emails sent yet.");
+    expect(toolOf(await call(token, "search_sent", { query: "Draft" })).structuredContent.count).toBe(0);
+
+    const detail = toolOf(await call(token, "get_email", { id: draft.structuredContent.id }));
+    expect(detail.isError).toBe(false);
+    expect(detail.content[0].text).toContain("Status: draft");
+    expect(detail.content[0].text).toContain("Plain draft body.");
+    expect(detail.structuredContent.email).toMatchObject({
+      id: draft.structuredContent.id,
+      recipient: "free@example.com",
+      subject: "Draft hello",
+      body: "Plain draft body.",
+      html: "<p>Plain <b>draft</b> body.</p>",
+      status: "draft",
+    });
+
+    // Drafts work while the kill switch is on, but still respect the allowlist.
+    await setKillSwitch(db, user.id, true, { actorType: "user", actorId: user.id });
+    const paused = toolOf(await call(token, "send_email", { to: "free@example.com", subject: "Paused draft", body: "Body", draft: true, idempotency_key: "draft-2" }));
+    expect(paused.isError).toBe(false);
+    expect(paused.structuredContent.status).toBe("draft");
+    const blocked = toolOf(await call(token, "send_email", { to: "stranger@example.com", subject: "No", body: "Body", draft: true, idempotency_key: "draft-3" }));
+    expect(blocked.isError).toBe(true);
+    expect(blocked.structuredContent.code).toBe("not_allowlisted");
+    expect(emailPosts()).toHaveLength(0);
+
+    const unsafe = toolOf(await call(token, "send_email", { to: "free@example.com", subject: "Bad", body: "Body", html: "<script>alert(1)</script>", idempotency_key: "draft-4" }));
+    expect(unsafe.isError).toBe(true);
+    expect(unsafe.content[0].text).toContain("Not sent:");
+
+    const state = await getDashboardState(db, user.id);
+    expect(state!.outbox.map((row) => row.status)).toEqual(["draft", "draft"]);
+  });
+
+  it("reads one email in full and searches sent email by recipient or subject", async () => {
+    const { token } = await seed();
+    const sent = toolOf(
+      await call(token, "send_email", {
+        to: "free@example.com",
+        subject: "Invoice 42 for December",
+        body: "Full body with the invoice details.",
+        html: "<p>Full body with the <b>invoice</b> details.</p>",
+        idempotency_key: "inv-42",
+      }),
+    );
+    expect(sent.isError).toBe(false);
+    const id = sent.structuredContent.id;
+    expect(typeof id).toBe("string");
+
+    const detail = toolOf(await call(token, "get_email", { id }));
+    expect(detail.isError).toBe(false);
+    expect(detail.structuredContent.email).toMatchObject({
+      id,
+      recipient: "free@example.com",
+      subject: "Invoice 42 for December",
+      body: "Full body with the invoice details.",
+      html: "<p>Full body with the <b>invoice</b> details.</p>",
+      status: "sent",
+      idempotency_key: "inv-42",
+    });
+
+    const bySubject = toolOf(await call(token, "search_sent", { query: "invoice 42" }));
+    expect(bySubject.isError).toBe(false);
+    expect(bySubject.structuredContent).toMatchObject({ query: "invoice 42", count: 1 });
+    expect(bySubject.structuredContent.results[0].id).toBe(id);
+    const byRecipient = toolOf(await call(token, "search_sent", { query: "FREE@example.com" }));
+    expect(byRecipient.structuredContent.count).toBe(1);
+    const none = toolOf(await call(token, "search_sent", { query: "nothing like this" }));
+    expect(none.isError).toBe(false);
+    expect(none.content[0].text).toBe('No sent emails match "nothing like this".');
+
+    const missing = toolOf(await call(token, "get_email", { id: "not-a-uuid" }));
+    expect(missing.isError).toBe(true);
+    expect(missing.structuredContent.code).toBe("not_found");
+
+    const other = await upsertOAuthUser(db, { provider: "github", providerAccountId: "gh-other", email: "other@example.com" });
+    const otherToken = await createToken(db, other.id, "Other agent", { actorType: "user", actorId: other.id });
+    const peek = toolOf(await call(otherToken.token, "get_email", { id }));
+    expect(peek.isError).toBe(true);
+    expect(peek.structuredContent.code).toBe("not_found");
+    expect(toolOf(await call(otherToken.token, "search_sent", { query: "invoice" })).structuredContent.count).toBe(0);
+  });
+
+  it("lists the allowlist and returns the full quota", async () => {
+    const { token } = await seed();
+    const initial = toolOf(await call(token, "list_allowlist"));
+    expect(initial.isError).toBe(false);
+    expect(initial.structuredContent).toEqual({ count: 1, allowlist: ["free@example.com"] });
+    expect(initial.content[0].text).toBe("Allowlist (1):\n- free@example.com");
+
+    await call(token, "allowlist_add", { email: "friend@example.com" });
+    const both = toolOf(await call(token, "list_allowlist"));
+    expect(both.structuredContent).toEqual({ count: 2, allowlist: ["free@example.com", "friend@example.com"] });
+
+    const quota = toolOf(await call(token, "get_quota"));
+    expect(quota.isError).toBe(false);
+    expect(quota.content[0].text).toContain("Stamps: 5 of 5 left today (0 used).");
+    expect(quota.structuredContent).toMatchObject({
+      stamps_left: 5,
+      daily_limit: 5,
+      used_today: 0,
+      unlimited: false,
+      stamp_day: "2026-12-30",
+      resets_at: "2026-12-31T06:30:00.000Z",
+      paused: false,
+      has_resend_key: true,
+    });
+  });
+
+  it("logs live activity newest first with ok, rejected and failed results", async () => {
+    const { token, user } = await seed("Claude");
+    await call(token, "list_allowlist");
+    await call(token, "allowlist_add", { email: "not-an-email" });
+    await call(token, "send_email", { to: "stranger@example.com", subject: "Hi", body: "Body", idempotency_key: "act-1" });
+    resend.setMode("reject");
+    await call(token, "send_email", { to: "free@example.com", subject: "Hi", body: "Body", idempotency_key: "act-2" });
+    resend.setMode("ok");
+    await call(token, "send_email", { to: "free@example.com", subject: "Weekly note", body: "Body", idempotency_key: "act-3" });
+    await req(token, { jsonrpc: "2.0", id: 999, method: "tools/call", params: { name: "nope" } });
+
+    const state = await getDashboardState(db, user.id);
+    const activity = state!.activity;
+    expect(activity.map((entry) => entry.tool)).toEqual(["nope", "send_email", "send_email", "send_email", "allowlist_add", "list_allowlist"]);
+    expect(activity.map((entry) => entry.result)).toEqual(["rejected", "ok", "failed", "rejected", "rejected", "ok"]);
+    expect(activity[0].detail).toBe("Unknown tool: nope");
+    expect(activity[1].detail).toBe("Sent to free@example.com: Weekly note");
+    expect(activity[2].detail).toBe("You can only send testing emails to your own email address (free@example.com). No email was sent.");
+    expect(activity[3].detail).toContain("not on the allowlist");
+    expect(activity[4].detail).toContain("valid email");
+    expect(activity[5].detail).toBe("1 address on the allowlist");
+    for (const entry of activity) {
+      expect(entry.client).toBe("Claude");
+      expect(entry.detail.length).toBeLessThanOrEqual(200);
+      expect(entry.created_at).toBeTruthy();
+    }
+    // Activity is owner scoped.
+    const other = await upsertOAuthUser(db, { provider: "github", providerAccountId: "gh-act", email: "act-other@example.com" });
+    expect((await getDashboardState(db, other.id))!.activity).toEqual([]);
   });
 
   it("refuses recipients outside the allowlist", async () => {
@@ -320,6 +493,10 @@ describe("MCP rate limits", () => {
     expect(limited.status).toBe(429);
     expect(limited.headers?.["Retry-After"]).toBeDefined();
     expect(bodyOf(limited).error?.message).toContain("Rate limit exceeded for this token");
+
+    // The rate limited call is still recorded in the live activity view.
+    const state = await getDashboardState(db, user.id);
+    expect(state!.activity[0]).toMatchObject({ tool: "quota_left", result: "rejected", detail: "Rate limit reached for this token" });
 
     const other = await createToken(db, user.id, "Other", { actorType: "user", actorId: user.id });
     const ok = await call(other.token, "quota_left", {}, uniqueIpHash());

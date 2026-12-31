@@ -78,6 +78,7 @@ export async function sendResendEmail(input: {
   to: string;
   subject: string;
   text: string;
+  html?: string | null;
   idempotencyKey: string;
 }): Promise<ResendSendResult> {
   let res: Response;
@@ -90,7 +91,13 @@ export async function sendResendEmail(input: {
         Accept: "application/json",
         "Idempotency-Key": input.idempotencyKey,
       },
-      body: JSON.stringify({ from: input.from, to: [input.to], subject: input.subject, text: input.text }),
+      body: JSON.stringify({
+        from: input.from,
+        to: [input.to],
+        subject: input.subject,
+        text: input.text,
+        ...(input.html ? { html: input.html } : {}),
+      }),
       signal: AbortSignal.timeout(timeoutMs("POSTBOX_RESEND_TIMEOUT_MS", 10000)),
       redirect: "error",
     });

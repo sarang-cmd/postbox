@@ -11,7 +11,7 @@ export type OutboxView = {
   id: string;
   recipient: string;
   subject: string;
-  status: "pending" | "sent" | "failed";
+  status: "pending" | "sent" | "failed" | "draft";
   error: string | null;
   resend_id: string | null;
   idempotency_key: string;
@@ -21,6 +21,15 @@ export type OutboxView = {
   created_at: string | null;
   sent_at: string | null;
   obsidian_status: string | null;
+};
+
+export type ActivityView = {
+  id: string;
+  tool: string;
+  result: "ok" | "rejected" | "failed";
+  detail: string;
+  client: string;
+  created_at: string | null;
 };
 
 export type DashboardState = {
@@ -47,6 +56,7 @@ export type DashboardState = {
   tokens: TokenView[];
   outbox: OutboxView[];
   chart: Array<{ day: string; sent: number }>;
+  activity: ActivityView[];
   obsidian: { available: boolean; enabled: boolean; url: string | null; tool: string | null; path: string };
 };
 
@@ -90,6 +100,19 @@ export function formatBerlin(iso: string | null): string {
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
+    hourCycle: "h23",
+  }).format(d);
+}
+
+export function formatBerlinClock(iso: string | null): string {
+  if (!iso) return "--:--:--";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "--:--:--";
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Berlin",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
     hourCycle: "h23",
   }).format(d);
 }

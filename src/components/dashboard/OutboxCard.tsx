@@ -6,6 +6,7 @@ import { formatBerlin, type OutboxView } from "./types";
 function statusPill(status: OutboxView["status"]) {
   if (status === "sent") return <span className="pill pill-good">sent</span>;
   if (status === "failed") return <span className="pill pill-bad">failed</span>;
+  if (status === "draft") return <span className="pill">draft</span>;
   return <span className="pill pill-warn">pending</span>;
 }
 
@@ -16,8 +17,8 @@ export function OutboxCard({ outbox, isOwner }: { outbox: OutboxView[]; isOwner:
         <div>
           <h2 className="card-title">Outbox</h2>
           <p className="card-desc">
-            Recipient, subject, time, status and the client that spent the stamp. Email bodies are never stored. Times are
-            Berlin time.{" "}
+            Recipient, subject, time, status and the client that spent the stamp. Bodies and HTML are stored with the outbox
+            so get_email can return them, and are never written to logs. Times are Berlin time.{" "}
             {isOwner
               ? "Accepted sends are also mirrored to your Obsidian note when the mirror is on."
               : "Every account can download the outbox as plain Markdown."}
@@ -31,8 +32,8 @@ export function OutboxCard({ outbox, isOwner }: { outbox: OutboxView[]; isOwner:
 
       {outbox.length === 0 ? (
         <div className="empty">
-          No sends yet. When an agent calls send_email, the send shows up here with its status and the client that spent the
-          stamp.
+          No sends or drafts yet. When an agent calls send_email, the entry shows up here with its status and the client that
+          spent the stamp.
         </div>
       ) : (
         <div className="outbox-scroll">
@@ -58,6 +59,7 @@ export function OutboxCard({ outbox, isOwner }: { outbox: OutboxView[]; isOwner:
                   <td>
                     {statusPill(row.status)}
                     {row.status === "pending" && <span className="cell-note">Delivery unconfirmed, stamp held</span>}
+                    {row.status === "draft" && <span className="cell-note">Stored draft, not sent</span>}
                   </td>
                   <td>
                     {row.client}

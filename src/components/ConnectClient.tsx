@@ -20,16 +20,20 @@ function CodeBlock({ title, code, wrap = false }: { title: string; code: string;
 }
 
 const RULES = [
-  "Call quota_left first. If stamps are 0, stop and tell the owner. Do not retry.",
-  "Call send_email with one plain text body, one allowlisted recipient and a unique idempotency_key.",
+  "Call quota_left or get_quota first. If stamps are 0, stop and tell the owner. Do not retry.",
+  "Call send_email with one allowlisted recipient, a plain text body (and optional HTML from the templates), and a unique idempotency_key. Add draft: true to store a draft without sending.",
   "If a send times out, retry with the same idempotency_key. Postbox returns the first result and never sends twice.",
   "If you see \"no stamps left today, reset at 07:30 Berlin\", stop until after the reset. Tell the owner when the next batch can go.",
 ];
 
 const TOOL_REF = [
-  { name: "send_email", text: "to, subject, body, idempotency_key (all required). Spends one stamp when Resend accepts the message." },
-  { name: "list_sent", text: "limit (1 to 50, optional). Returns recent sends with status and client." },
+  { name: "send_email", text: "to, subject, body, idempotency_key (required). Optional html and draft. Spends one stamp when Resend accepts a real send." },
+  { name: "list_sent", text: "limit (1 to 50, optional). Returns recent sends with ids, status and client. Drafts are left out." },
+  { name: "get_email", text: "id. Returns one outbox entry in full, including the stored text and HTML. Works for drafts." },
+  { name: "search_sent", text: "query, limit (optional). Finds sent records by recipient or subject." },
   { name: "quota_left", text: "No arguments. Returns stamps left, reset time and paused state." },
+  { name: "get_quota", text: "No arguments. Full quota view: stamps left, used today, limit, reset time, paused state and key status." },
+  { name: "list_allowlist", text: "No arguments. Lists every allowed recipient address." },
   { name: "allowlist_add", text: "email. Adds one recipient. The tool result lists the full allowlist." },
   { name: "allowlist_remove", text: "email. Removes one recipient." },
 ];
@@ -205,7 +209,7 @@ export function ConnectClient({ initialTokens, defaultOrigin }: { initialTokens:
 
         <section className="card">
           <h2 className="card-title">Tool reference</h2>
-          <p className="card-desc">Five tools. Every call checks the token, rate limit, kill switch, allowlist and stamps.</p>
+          <p className="card-desc">Nine tools. Every call checks the token and rate limit. Real sends also check the kill switch, allowlist and stamps.</p>
           <div className="tool-ref">
             {TOOL_REF.map((tool) => (
               <div className="tool-ref-row" key={tool.name}>
@@ -214,6 +218,10 @@ export function ConnectClient({ initialTokens, defaultOrigin }: { initialTokens:
               </div>
             ))}
           </div>
+          <p className="field-hint">
+            Need email copy? Open the <Link href="/templates" style={{ textDecoration: "underline" }}>templates guide</Link> for
+            four ready emails.
+          </p>
           <div className="card-section">
             <Link href="/dashboard" className="btn btn-ghost btn-sm">
               Back to dashboard

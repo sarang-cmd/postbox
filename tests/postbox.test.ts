@@ -11,9 +11,13 @@ import {
   exportOutboxMarkdown,
   getDailyCounts,
   getDashboardState,
+  getEmail,
   getQuota,
+  listActivity,
   listOutbox,
+  recordActivity,
   revokeToken,
+  searchOutbox,
   saveResendKey,
   saveSenderFrom,
   sendEmail,
@@ -204,10 +208,12 @@ describe("sending rules", () => {
       subject: "Subject order-1001",
       text: "Hello from the test.",
     });
-    // The email body is never stored, only its length.
-    const rows = await db.query("SELECT * FROM outbox WHERE user_id = $1", [free.id]);
-    expect(JSON.stringify(rows.rows)).not.toContain("Hello from the test.");
-    expect(rows.rows[0]).toMatchObject({ body_chars: 20 });
+    // The body is stored with the outbox so get_email can return it, without HTML unless it was given.
+    const rows = await db.query<{ body: string; html: string | null; body_chars: number }>(
+      "SELECT body, html, body_chars FROM outbox WHERE user_id = $1",
+      [free.id],
+    );
+    expect(rows.rows[0]).toEqual({ body: "Hello from the test.", html: null, body_chars: 20 });
   });
 
   it("rejects a recipient that is not on the allowlist and never calls Resend", async () => {
@@ -540,6 +546,169 @@ describe("Obsidian mirror", () => {
     } finally {
       await obsidian.close();
     }
+  });
+});
+
+describe("HTML email, drafts, search and activity", () => {
+  it("sends optional HTML to Resend, stores it, and refuses unsafe HTML", async () => {
+    const { free } = await seedUsers();
+    const html = "<!doctype html><html><body><p>Hello <b>there</b>.</p></body></html>";
+    const res = await send(free.id, "free@example.com", "html-1", NOON, { subject: "HTML hello", body: "Hello there.", html });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.outbox.status).toBe("sent");
+    expect(emailRequests()[0].body).toEqual({
+      from: "Postbox <onboarding@resend.dev>",
+      to: ["free@example.com"],
+      subject: "HTML hello",
+      text: "Hello there.",
+      html,
+    });
+    const detail = await getEmail(db, free.id, res.outbox.id);
+    expect(detail).toMatchObject({
+      id: res.outbox.id,
+      recipient: "free@example.com",
+      subject: "HTML hello",
+      body: "Hello there.",
+      html,
+      status: "sent",
+    });
+
+    const badHtml = ["<script>alert(1)</script>", '<a href="javascript:alert(1)">x</a>', '<iframe src="https://example.com"></iframe>', "x".repeat(40001), "   "];
+    for (const [index, bad] of badHtml.entries()) {
+      const out = await send(free.id, "free@example.com", `html-bad-${index}`, NOON, { html: bad });
+      expect(out.ok).toBe(false);
+      if (!out.ok) {
+        expect(out.code).toBe("invalid_input");
+        expect(out.message).toContain("Invalid html");
+      }
+    }
+    expect(emailRequests()).toHaveLength(1);
+    expect((await getQuota(db, free, NOON)).stamps_left).toBe(4);
+    expect(await listOutbox(db, free.id)).toHaveLength(1);
+  });
+
+  it("stores drafts without sending, without a stamp, and still enforces the allowlist", async () => {
+    const { free } = await seedUsers();
+    const draft = await send(free.id, "free@example.com", "draft-1", NOON, {
+      subject: "Draft subject",
+      body: "Draft body text.",
+      html: "<p>Draft body text.</p>",
+      draft: true,
+    });
+    expect(draft.ok).toBe(true);
+    if (!draft.ok) return;
+    expect(draft).toMatchObject({ draft: true, duplicate: false, stamps_left: 5, unlimited: false });
+    expect(draft.outbox).toMatchObject({ status: "draft", recipient: "free@example.com", subject: "Draft subject", resend_id: null });
+    expect(emailRequests()).toHaveLength(0);
+    expect(await getQuota(db, free, NOON)).toMatchObject({ stamps_left: 5, used_today: 0 });
+    expect(await listOutbox(db, free.id, 20, { includeDrafts: false })).toHaveLength(0);
+    expect(await searchOutbox(db, free.id, "Draft")).toHaveLength(0);
+    expect(await getDailyCounts(db, free.id, NOON, 1)).toEqual([{ day: "2026-12-30", sent: 0 }]);
+
+    const withDrafts = await listOutbox(db, free.id, 20, { includeDrafts: true });
+    expect(withDrafts).toHaveLength(1);
+    expect(withDrafts[0].status).toBe("draft");
+    const detail = await getEmail(db, free.id, draft.outbox.id);
+    expect(detail).toMatchObject({ status: "draft", body: "Draft body text.", html: "<p>Draft body text.</p>" });
+    expect((await getDashboardState(db, free.id))!.outbox.map((row) => row.status)).toEqual(["draft"]);
+
+    // Asking again with the same key returns the first draft and stores no second row.
+    const replay = await send(free.id, "free@example.com", "draft-1", NOON, { draft: true });
+    expect(replay.ok).toBe(true);
+    if (replay.ok) expect(replay).toMatchObject({ draft: true, duplicate: true });
+    expect(await listOutbox(db, free.id, 20, { includeDrafts: true })).toHaveLength(1);
+
+    // Keys cannot switch between draft and sent.
+    const sendFromDraftKey = await send(free.id, "free@example.com", "draft-1");
+    expect(sendFromDraftKey.ok).toBe(false);
+    if (!sendFromDraftKey.ok) expect(sendFromDraftKey.code).toBe("draft_exists");
+    const sent = await send(free.id, "free@example.com", "sent-1");
+    expect(sent.ok).toBe(true);
+    const draftFromSentKey = await send(free.id, "free@example.com", "sent-1", NOON, { draft: true });
+    expect(draftFromSentKey.ok).toBe(false);
+    if (!draftFromSentKey.ok) expect(draftFromSentKey.code).toBe("idempotency_used");
+
+    // Drafts work while the kill switch is on, but never for addresses outside the allowlist.
+    await setKillSwitch(db, free.id, true, CTX);
+    const paused = await send(free.id, "free@example.com", "draft-paused", NOON, { draft: true });
+    expect(paused.ok).toBe(true);
+    const blocked = await send(free.id, "stranger@example.com", "draft-blocked", NOON, { draft: true });
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) expect(blocked.code).toBe("not_allowlisted");
+    expect(emailRequests()).toHaveLength(1);
+
+    const actions = (await db.query<{ action: string }>("SELECT action FROM audit_log WHERE user_id = $1", [free.id])).rows.map((r) => r.action);
+    expect(actions).toContain("send.draft");
+    const auditText = JSON.stringify((await db.query("SELECT detail FROM audit_log")).rows);
+    expect(auditText).not.toContain("Draft body text.");
+  });
+
+  it("returns one email in full and searches sent records by recipient or subject", async () => {
+    const { free } = await seedUsers();
+    await send(free.id, "free@example.com", "s1", NOON, { subject: "Invoice 100% paid", body: "Body one." });
+    await send(free.id, "free@example.com", "s2", NOON, { subject: "Lunch on Tuesday", body: "Body two." });
+    const other = await upsertOAuthUser(db, { provider: "github", providerAccountId: "gh-search-other", email: "search-other@example.com" });
+
+    expect(await searchOutbox(db, free.id, "free@example")).toHaveLength(2);
+    const bySubject = await searchOutbox(db, free.id, "invoice");
+    expect(bySubject).toHaveLength(1);
+    expect(bySubject[0]).toMatchObject({ subject: "Invoice 100% paid", recipient: "free@example.com" });
+    expect(await searchOutbox(db, free.id, "100%")).toHaveLength(1);
+    expect(await searchOutbox(db, free.id, "tuesday")).toHaveLength(1);
+    expect(await searchOutbox(db, free.id, "%")).toHaveLength(1);
+    expect(await searchOutbox(db, free.id, "no such thing")).toHaveLength(0);
+    expect(await searchOutbox(db, free.id, "   ")).toHaveLength(0);
+    expect(await searchOutbox(db, free.id, "invoice", 1)).toHaveLength(1);
+
+    const detail = await getEmail(db, free.id, bySubject[0].id);
+    expect(detail).toMatchObject({
+      id: bySubject[0].id,
+      recipient: "free@example.com",
+      subject: "Invoice 100% paid",
+      body: "Body one.",
+      html: null,
+      status: "sent",
+      idempotency_key: "s1",
+      resend_id: "re_fake_1",
+    });
+
+    // Owner scoping and id checks.
+    expect(await getEmail(db, other.id, bySubject[0].id)).toBeNull();
+    expect(await searchOutbox(db, other.id, "invoice")).toHaveLength(0);
+    expect(await getEmail(db, free.id, "not-a-uuid")).toBeNull();
+    expect(await getEmail(db, free.id, "00000000-0000-0000-0000-000000000000")).toBeNull();
+  });
+
+  it("keeps the last 200 activity rows, newest first, per account", async () => {
+    const { free } = await seedUsers();
+    for (let i = 1; i <= 205; i += 1) {
+      await recordActivity(db, {
+        userId: free.id,
+        clientName: "Claude",
+        tool: `tool-${i}`,
+        result: i % 3 === 0 ? "failed" : i % 2 === 0 ? "rejected" : "ok",
+        detail: `Detail ${i}`,
+        now: new Date(NOON.getTime() + i * 1000),
+      });
+    }
+    const count = (
+      await db.query<{ n: number }>("SELECT COUNT(*)::int AS n FROM mcp_activity WHERE user_id = $1", [free.id])
+    ).rows[0].n;
+    expect(count).toBe(200);
+    const latest = await listActivity(db, free.id, 500);
+    expect(latest).toHaveLength(100);
+    expect(latest[0]).toMatchObject({ tool: "tool-205", detail: "Detail 205", client: "Claude", result: "ok" });
+    expect(latest[1]).toMatchObject({ tool: "tool-204", result: "failed" });
+    expect(latest[2]).toMatchObject({ tool: "tool-203", result: "ok" });
+    expect(latest[3]).toMatchObject({ tool: "tool-202", result: "rejected" });
+    expect(latest[latest.length - 1].tool).toBe("tool-106");
+    expect((await listActivity(db, free.id)).length).toBe(30);
+    expect((await getDashboardState(db, free.id))!.activity).toHaveLength(30);
+    expect((await getDashboardState(db, free.id))!.activity[0].tool).toBe("tool-205");
+
+    const other = await upsertOAuthUser(db, { provider: "github", providerAccountId: "gh-activity-other", email: "activity-other@example.com" });
+    expect(await listActivity(db, other.id)).toEqual([]);
   });
 });
 

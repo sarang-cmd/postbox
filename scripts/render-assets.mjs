@@ -1,4 +1,4 @@
-// Renders public/og.png (1200x630), src/app/apple-icon.png (180x180) and favicon files.
+// Renders public/og.png (1200x630), docs/social-preview.png (1280x640), src/app/apple-icon.png (180x180) and favicon files.
 // Uses @napi-rs/canvas so it runs on machines without a browser. Fonts are fetched once into .cache/fonts.
 // Runs automatically before every build (npm run prebuild). The outputs are generated files and are not committed.
 // Run by hand with: node scripts/render-assets.mjs
@@ -92,9 +92,7 @@ function icoFromPngs(images) {
   return Buffer.concat([header, ...entries, ...images.map((i) => i.data)]);
 }
 
-function renderOg() {
-  const W = 1200;
-  const H = 630;
+function renderPoster(W, H) {
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
 
@@ -109,7 +107,7 @@ function renderOg() {
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
 
-  let glow2 = ctx.createRadialGradient(1120, 30, 0, 1120, 30, 460);
+  let glow2 = ctx.createRadialGradient(W - 80, 30, 0, W - 80, 30, 460);
   glow2.addColorStop(0, "rgba(143, 227, 192, 0.09)");
   glow2.addColorStop(1, "rgba(143, 227, 192, 0)");
   ctx.fillStyle = glow2;
@@ -125,6 +123,10 @@ function renderOg() {
       ctx.fill();
     }
   }
+
+  // Keep the same vertical rhythm when the canvas grows from 630 to 640.
+  ctx.save();
+  ctx.translate(0, (H - 630) / 2);
 
   // Brand row
   drawMark(ctx, 62, 48, 46);
@@ -169,14 +171,14 @@ function renderOg() {
   ctx.fillStyle = "#8f949c";
   ctx.font = "400 13px 'JetBrains Mono'";
   ctx.textAlign = "right";
-  ctx.fillText("send_email · list_sent · quota_left · allowlist_add · allowlist_remove", 1138, 600);
+  ctx.fillText("send_email · list_sent · get_email · search_sent · get_quota", W - 62, 600);
   ctx.textAlign = "left";
 
   // Postcard on the right
   const cardW = 336;
   const cardH = 388;
   ctx.save();
-  ctx.translate(966, 322);
+  ctx.translate(W - 234, 322);
   ctx.rotate((2.4 * Math.PI) / 180);
   ctx.translate(-cardW / 2, -cardH / 2);
 
@@ -281,6 +283,7 @@ function renderOg() {
   ctx.restore();
 
   ctx.restore();
+  ctx.restore();
   return canvas.toBuffer("image/png");
 }
 
@@ -291,11 +294,13 @@ GlobalFonts.registerFromPath(path.join(fontDir, "InstrumentSans.ttf"), "Instrume
 GlobalFonts.registerFromPath(path.join(fontDir, "JetBrainsMono.ttf"), "JetBrains Mono");
 
 await fs.mkdir(path.join(root, "public"), { recursive: true });
-await fs.writeFile(path.join(root, "public/og.png"), renderOg());
+await fs.writeFile(path.join(root, "public/og.png"), renderPoster(1200, 630));
+await fs.mkdir(path.join(root, "docs"), { recursive: true });
+await fs.writeFile(path.join(root, "docs/social-preview.png"), renderPoster(1280, 640));
 await fs.writeFile(path.join(root, "src/app/apple-icon.png"), renderIcon(180));
 const icoImages = [16, 32, 48].map((size) => ({ size, data: renderIcon(size) }));
 const ico = icoFromPngs(icoImages);
 await fs.writeFile(path.join(root, "src/app/favicon.ico"), ico);
 await fs.writeFile(path.join(root, "public/favicon.ico"), ico);
 await fs.writeFile(path.join(root, "public/favicon.svg"), await fs.readFile(path.join(root, "src/app/icon.svg")));
-console.log("Rendered public/og.png, src/app/apple-icon.png, favicons");
+console.log("Rendered public/og.png, docs/social-preview.png, src/app/apple-icon.png, favicons");

@@ -82,7 +82,7 @@ export default function AbusePage() {
             <ul>
               <li>It cannot recall an email that was already delivered.</li>
               <li>It cannot receive replies. Postbox has no inbox.</li>
-              <li>It does not store email bodies, so a report is matched by recipient, subject, time and logs.</li>
+              <li>It keeps email bodies only in the account owner&apos;s outbox, so abuse reports are matched by recipient, subject, time and logs.</li>
             </ul>
 
             <h2>Spam from an address you do not recognise</h2>

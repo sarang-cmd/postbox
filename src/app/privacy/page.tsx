@@ -20,7 +20,7 @@ export default function PrivacyPage() {
             </p>
           </header>
           <article className="prose">
-            <p className="muted">Last updated: 30 December 2026</p>
+            <p className="muted">Last updated: 31 December 2026</p>
 
             <h2>What Postbox stores</h2>
             <ul>
@@ -40,9 +40,13 @@ export default function PrivacyPage() {
                 the token, and when it was created, last used and revoked.
               </li>
               <li>
-                <b>Outbox log:</b> recipient, subject, time, status, the client name, the idempotency key, the Resend message
-                id, error text from Resend, the length of the body and, for the owner account, whether the Obsidian mirror
-                worked.
+                <b>Outbox log:</b> recipient, subject, the plain text body and HTML version you sent or saved as a draft, time,
+                status, the client name, the idempotency key, the Resend message id, error text from Resend and, for the owner
+                account, whether the Obsidian mirror worked.
+              </li>
+              <li>
+                <b>MCP activity:</b> tool name, result, a short detail, client name and time for the last 200 MCP calls on your
+                account, shown in the live activity view.
               </li>
               <li>
                 <b>Audit log:</b> security relevant actions such as key changes, allowlist changes, token changes, the kill
@@ -59,7 +63,7 @@ export default function PrivacyPage() {
 
             <h2>What Postbox never stores</h2>
             <ul>
-              <li>Email bodies. Only the length is recorded.</li>
+              <li>Email bodies in logs, audit rows or error messages. The outbox keeps the body and HTML so get_email can return them.</li>
               <li>Raw bearer tokens. They are shown once and stored only as a SHA-256 hash.</li>
               <li>Raw IP addresses. Rate limits and audit rows use a keyed hash.</li>
               <li>Raw Resend keys in readable form. After the one call that tests a key, only ciphertext is kept.</li>
@@ -69,9 +73,9 @@ export default function PrivacyPage() {
             <h2>Why Postbox stores it</h2>
             <p>
               Account data is used to sign you in. The encrypted key is used only to send email when your agent calls
-              send_email. Allowlist, stamps, idempotency records and audit rows exist to stop mistakes and abuse and to show
-              you what your agents sent. Rate limit counters slow down automated attacks. Nothing is sold, and nothing is
-              used for advertising.
+              send_email. Allowlist, stamps, idempotency records, outbox bodies and MCP activity exist to stop mistakes and
+              abuse, to show you what your agents sent and to let you read an email again. Rate limit counters slow down
+              automated attacks. Nothing is sold, and nothing is used for advertising.
             </p>
 
             <h2>Who processes data</h2>
@@ -103,8 +107,8 @@ export default function PrivacyPage() {
 
             <h2>How long data is kept</h2>
             <p>
-              Your account, allowlist, tokens, outbox and audit rows stay while your account exists. Rate limit counters
-              expire within minutes to hours. When you ask for deletion, the account and all related rows are removed from
+              Your account, allowlist, tokens, outbox, MCP activity and audit rows stay while your account exists. Activity
+              rows are trimmed to the latest 200 per account. Rate limit counters expire within minutes to hours. When you ask for deletion, the account and all related rows are removed from
               the live database within 7 days. Resend keeps its own email logs under its own policy.
             </p>
 

@@ -1,0 +1,33 @@
+name: Feature request
+description: Suggest a change or a new tool for Postbox.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Postbox stays small and focused: one safe job for an agent, send email through the owner's own Resend key, with limits the owner controls. Read RULES.md and ROADMAP.md before you write.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve
+      description: Describe the task you cannot do today, not only the solution you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should change
+      description: The smallest change that solves the problem. Mention the MCP tool, dashboard card, template or page it touches.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and workarounds
+      description: What you tried already, or why a simpler option is not enough. Optional.
+  - type: textarea
+    id: safety
+    attributes:
+      label: Effect on safety rules
+      description: Does the idea touch the allowlist, stamps, the kill switch, idempotency, owner scoping or stored bodies? Explain how it keeps them safe. Optional.

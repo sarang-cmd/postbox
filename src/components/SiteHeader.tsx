@@ -89,6 +89,7 @@ export function SiteFooter() {
           <Link href="/terms">Terms</Link>
           <Link href="/abuse">Report abuse</Link>
           <Link href="/connect">Connect</Link>
+          <Link href="/templates">Templates</Link>
           <Link href="/signin">Sign in</Link>
           <a href="https://github.com/sarang-cmd/postbox" target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <GithubIcon size={15} /> GitHub

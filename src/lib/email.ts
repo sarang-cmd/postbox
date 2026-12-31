@@ -5,6 +5,7 @@ const IDEMPOTENCY_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/;
 export const DEFAULT_SENDER_FROM = "Postbox <onboarding@resend.dev>";
 export const MAX_SUBJECT = 200;
 export const MAX_BODY = 20000;
+export const MAX_HTML = 40000;
 export const MAX_ALLOWLIST = 200;
 
 export function normalizeEmail(input: unknown): string | null {
@@ -34,6 +35,20 @@ export function validateBody(input: unknown): { ok: true; value: string } | { ok
   if (value.trim().length < 1) return { ok: false, message: "body is required" };
   if (value.length > MAX_BODY) return { ok: false, message: `body must be at most ${MAX_BODY} characters` };
   if (value.includes("\u0000")) return { ok: false, message: "body must not contain null bytes" };
+  return { ok: true, value };
+}
+
+// Optional HTML version of the email. Scripts, frames and embedded objects are refused.
+export function validateHtml(input: unknown): { ok: true; value: string | null } | { ok: false; message: string } {
+  if (input === undefined || input === null) return { ok: true, value: null };
+  if (typeof input !== "string") return { ok: false, message: "html must be a string" };
+  const value = input.replace(/\r\n/g, "\n");
+  if (value.trim().length < 1) return { ok: false, message: "html must not be empty" };
+  if (value.length > MAX_HTML) return { ok: false, message: `html must be at most ${MAX_HTML} characters` };
+  if (value.includes("\u0000")) return { ok: false, message: "html must not contain null bytes" };
+  if (/<\s*(script|iframe|object|embed)\b/i.test(value) || /javascript:/i.test(value)) {
+    return { ok: false, message: "html must not contain scripts, iframes, embedded objects or javascript links" };
+  }
   return { ok: true, value };
 }
 

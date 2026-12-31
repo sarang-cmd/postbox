@@ -6,7 +6,7 @@ import { handleMcpRequest } from "@/lib/mcp";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const MAX_BODY = 64 * 1024;
+const MAX_BODY = 96 * 1024;
 
 function rpcHttpError(status: number, code: number, message: string, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code, message } }), {
@@ -19,11 +19,11 @@ export async function POST(req: NextRequest) {
   try {
     const declared = Number(req.headers.get("content-length") || 0);
     if (Number.isFinite(declared) && declared > MAX_BODY) {
-      return rpcHttpError(413, -32600, "Request body is too large. The limit is 64 KB.");
+      return rpcHttpError(413, -32600, "Request body is too large. The limit is 96 KB.");
     }
     const text = await req.text();
     if (text.length > MAX_BODY) {
-      return rpcHttpError(413, -32600, "Request body is too large. The limit is 64 KB.");
+      return rpcHttpError(413, -32600, "Request body is too large. The limit is 96 KB.");
     }
     let body: unknown;
     try {

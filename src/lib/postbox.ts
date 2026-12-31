@@ -15,6 +15,7 @@ import {
   MAX_ALLOWLIST,
   normalizeEmail,
   validateBody,
+  validateHtml,
   validateHttpUrl,
   validateIdempotencyKey,
   validateResendKeyFormat,
@@ -96,13 +97,17 @@ export type TokenRow = {
   revoked_at: Date | string | null;
 };
 
+export type OutboxStatus = "pending" | "sent" | "failed" | "draft";
+
 export type OutboxRow = {
   id: string;
   user_id: string;
   recipient: string;
   subject: string;
+  body: string;
+  html: string | null;
   body_chars: number;
-  status: "pending" | "sent" | "failed";
+  status: OutboxStatus;
   error: string | null;
   resend_id: string | null;
   idempotency_key: string;
@@ -121,6 +126,8 @@ export function iso(value: unknown): string | null {
   const d = value instanceof Date ? value : new Date(String(value));
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function envList(name: string): string[] {
   return (process.env[name] || "")
@@ -266,7 +273,7 @@ export type OutboxView = {
   id: string;
   recipient: string;
   subject: string;
-  status: "pending" | "sent" | "failed";
+  status: OutboxStatus;
   error: string | null;
   resend_id: string | null;
   idempotency_key: string;
@@ -276,6 +283,19 @@ export type OutboxView = {
   created_at: string | null;
   sent_at: string | null;
   obsidian_status: string | null;
+};
+
+export type EmailDetailView = OutboxView & { body: string; html: string | null };
+
+export type ActivityResult = "ok" | "rejected" | "failed";
+
+export type ActivityView = {
+  id: string;
+  tool: string;
+  result: ActivityResult;
+  detail: string;
+  client: string;
+  created_at: string | null;
 };
 
 export function toOutboxView(row: OutboxRow): OutboxView {
@@ -296,13 +316,104 @@ export function toOutboxView(row: OutboxRow): OutboxView {
   };
 }
 
-export async function listOutbox(db: Db, userId: string, limit = 20): Promise<OutboxView[]> {
+export function toEmailDetail(row: OutboxRow): EmailDetailView {
+  return { ...toOutboxView(row), body: row.body ?? "", html: row.html ?? null };
+}
+
+export async function listOutbox(
+  db: Db,
+  userId: string,
+  limit = 20,
+  opts: { includeDrafts?: boolean } = {},
+): Promise<OutboxView[]> {
   const safeLimit = Math.min(100, Math.max(1, Math.trunc(limit)));
+  const draftClause = opts.includeDrafts === false ? " AND status <> 'draft'" : "";
   const res = await db.query<OutboxRow>(
-    "SELECT * FROM outbox WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2",
+    `SELECT * FROM outbox WHERE user_id = $1${draftClause} ORDER BY created_at DESC, id DESC LIMIT $2`,
     [userId, safeLimit],
   );
   return res.rows.map(toOutboxView);
+}
+
+// Search sent, pending and failed records by recipient or subject. Drafts are excluded.
+export async function searchOutbox(db: Db, userId: string, rawQuery: string, limit = 20): Promise<OutboxView[]> {
+  const query = rawQuery.trim().slice(0, 200);
+  if (!query) return [];
+  const safeLimit = Math.min(50, Math.max(1, Math.trunc(limit)));
+  const pattern = `%${query.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  const res = await db.query<OutboxRow>(
+    `SELECT * FROM outbox
+     WHERE user_id = $1 AND status <> 'draft' AND (recipient ILIKE $2 ESCAPE '\\' OR subject ILIKE $2 ESCAPE '\\')
+     ORDER BY created_at DESC, id DESC LIMIT $3`,
+    [userId, pattern, safeLimit],
+  );
+  return res.rows.map(toOutboxView);
+}
+
+// One outbox entry in full, including the stored body and HTML. Always scoped by owner.
+export async function getEmail(db: Db, userId: string, rawId: unknown): Promise<EmailDetailView | null> {
+  if (typeof rawId !== "string" || !UUID_RE.test(rawId)) return null;
+  const res = await db.query<OutboxRow>("SELECT * FROM outbox WHERE id = $1 AND user_id = $2", [rawId, userId]);
+  return res.rows[0] ? toEmailDetail(res.rows[0]) : null;
+}
+
+// Best effort log of MCP tool calls for the live activity view. Keeps the last 200 rows per account.
+export async function recordActivity(
+  db: Db,
+  input: {
+    userId: string;
+    tokenId?: string | null;
+    clientName: string;
+    tool: string;
+    result: ActivityResult;
+    detail: string;
+    now?: Date;
+  },
+): Promise<void> {
+  await db.query(
+    `INSERT INTO mcp_activity (user_id, token_id, client_name, tool, result, detail, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [
+      input.userId,
+      input.tokenId ?? null,
+      input.clientName.slice(0, 80),
+      input.tool.slice(0, 60),
+      input.result,
+      input.detail.slice(0, 200),
+      input.now ?? new Date(),
+    ],
+  );
+  await db
+    .query(
+      `DELETE FROM mcp_activity WHERE user_id = $1 AND id NOT IN (
+         SELECT id FROM mcp_activity WHERE user_id = $1 ORDER BY id DESC LIMIT 200
+       )`,
+      [input.userId],
+    )
+    .catch(() => undefined);
+}
+
+export async function listActivity(db: Db, userId: string, limit = 30): Promise<ActivityView[]> {
+  const safeLimit = Math.min(100, Math.max(1, Math.trunc(limit)));
+  const res = await db.query<{
+    id: string | number;
+    tool: string;
+    result: ActivityResult;
+    detail: string;
+    client_name: string;
+    created_at: Date | string;
+  }>(
+    "SELECT id, tool, result, detail, client_name, created_at FROM mcp_activity WHERE user_id = $1 ORDER BY id DESC LIMIT $2",
+    [userId, safeLimit],
+  );
+  return res.rows.map((row) => ({
+    id: String(row.id),
+    tool: row.tool,
+    result: row.result,
+    detail: row.detail,
+    client: row.client_name,
+    created_at: iso(row.created_at),
+  }));
 }
 
 export type TokenView = {
@@ -362,7 +473,7 @@ export async function getDailyCounts(
 export async function getDashboardState(db: Db, userId: string, now: Date = new Date()) {
   const user = await getUser(db, userId);
   if (!user) return null;
-  const [quota, allow, tokens, outbox, chart] = await Promise.all([
+  const [quota, allow, tokens, outbox, chart, activity] = await Promise.all([
     getQuota(db, user, now),
     db.query<{ email: string; created_at: Date | string }>(
       "SELECT email, created_at FROM allowlist WHERE user_id = $1 ORDER BY created_at ASC, email ASC",
@@ -371,6 +482,7 @@ export async function getDashboardState(db: Db, userId: string, now: Date = new 
     db.query<TokenRow>("SELECT * FROM api_tokens WHERE user_id = $1 ORDER BY (revoked_at IS NOT NULL), created_at DESC", [userId]),
     listOutbox(db, userId, 50),
     getDailyCounts(db, userId, now, 14),
+    listActivity(db, userId, 30),
   ]);
   return {
     user: {
@@ -393,6 +505,7 @@ export async function getDashboardState(db: Db, userId: string, now: Date = new 
     tokens: tokens.rows.map(toTokenView),
     outbox,
     chart,
+    activity,
     obsidian: obsidianView(user),
   };
 }
@@ -493,7 +606,7 @@ export async function setKillSwitch(db: Db, userId: string, paused: boolean, ctx
 // Allowlist
 // ---------------------------------------------------------------------------
 
-async function allowlistEmails(db: Db, userId: string): Promise<string[]> {
+export async function listAllowlist(db: Db, userId: string): Promise<string[]> {
   const res = await db.query<{ email: string }>(
     "SELECT email FROM allowlist WHERE user_id = $1 ORDER BY created_at ASC, email ASC",
     [userId],
@@ -533,7 +646,7 @@ export async function allowlistAdd(
         ipHash: ctx.ipHash ?? null,
       });
     }
-    return { added, email, allowlist: await allowlistEmails(tx, userId) };
+    return { added, email, allowlist: await listAllowlist(tx, userId) };
   });
 }
 
@@ -562,7 +675,7 @@ export async function allowlistRemove(
         ipHash: ctx.ipHash ?? null,
       });
     }
-    return { removed, email, allowlist: await allowlistEmails(tx, userId) };
+    return { removed, email, allowlist: await listAllowlist(tx, userId) };
   });
 }
 
@@ -612,8 +725,6 @@ export async function listTokens(db: Db, userId: string): Promise<TokenView[]> {
   );
   return res.rows.map(toTokenView);
 }
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function revokeToken(db: Db, userId: string, tokenId: unknown, ctx: Ctx): Promise<boolean> {
   if (typeof tokenId !== "string" || !UUID_RE.test(tokenId)) {
@@ -675,12 +786,15 @@ export type SendErrorCode =
   | "provider_rejected"
   | "provider_unavailable"
   | "interrupted"
-  | "in_progress";
+  | "in_progress"
+  | "draft_exists"
+  | "idempotency_used";
 
 export type SendResult =
   | {
       ok: true;
       duplicate: boolean;
+      draft?: boolean;
       outbox: OutboxView;
       stamps_left: number | null;
       unlimited: boolean;
@@ -701,6 +815,8 @@ export type SendInput = {
   to: unknown;
   subject: unknown;
   body: unknown;
+  html?: unknown;
+  draft?: boolean;
   idempotencyKey: unknown;
   now?: Date;
   ipHash?: string | null;
@@ -710,12 +826,41 @@ export type SendInput = {
 
 type Prep =
   | { kind: "existing"; row: OutboxRow }
+  | { kind: "draft"; row: OutboxRow; user: UserRow }
   | { kind: "error"; code: SendErrorCode; message: string }
   | { kind: "ready"; row: OutboxRow; user: UserRow; key: string };
 
-async function mapExisting(db: Db, row: OutboxRow, now: Date): Promise<SendResult> {
+async function mapExisting(db: Db, row: OutboxRow, now: Date, wantDraft: boolean): Promise<SendResult> {
   const user = await getUser(db, row.user_id);
   const quota = user ? await getQuota(db, user, now) : null;
+  if (row.status === "draft") {
+    if (wantDraft) {
+      return {
+        ok: true,
+        duplicate: true,
+        draft: true,
+        outbox: toOutboxView(row),
+        stamps_left: quota?.stamps_left ?? null,
+        unlimited: quota?.unlimited ?? false,
+      };
+    }
+    return {
+      ok: false,
+      code: "draft_exists",
+      duplicate: true,
+      outbox: toOutboxView(row),
+      message: "This idempotency_key belongs to a stored draft. Use a new idempotency_key to send the email. No email was sent.",
+    };
+  }
+  if (wantDraft) {
+    return {
+      ok: false,
+      code: "idempotency_used",
+      duplicate: true,
+      outbox: toOutboxView(row),
+      message: `This idempotency_key was already used for a ${row.status} send. Use a new idempotency_key to save a draft. No draft was saved.`,
+    };
+  }
   if (row.status === "sent") {
     return {
       ok: true,
@@ -760,6 +905,8 @@ export async function sendEmail(db: Db, input: SendInput): Promise<SendResult> {
   if (!subject.ok) return { ok: false, code: "invalid_input", message: `Invalid subject: ${subject.message}.` };
   const body = validateBody(input.body);
   if (!body.ok) return { ok: false, code: "invalid_input", message: `Invalid body: ${body.message}.` };
+  const html = validateHtml(input.html);
+  if (!html.ok) return { ok: false, code: "invalid_input", message: `Invalid html: ${html.message}.` };
   const idem = validateIdempotencyKey(input.idempotencyKey);
   if (!idem.ok) return { ok: false, code: "invalid_input", message: `Invalid idempotency_key: ${idem.message}.` };
 
@@ -777,6 +924,53 @@ export async function sendEmail(db: Db, input: SendInput): Promise<SendResult> {
       [user.id, idem.value],
     );
     if (existing.rows[0]) return { kind: "existing", row: existing.rows[0] };
+
+    const stampDay = berlinStampDay(now);
+    if (input.draft === true) {
+      // Drafts store the message without sending: no stamp, no Resend call and no kill switch check.
+      // The allowlist still applies, so an agent cannot use drafts to collect arbitrary addresses.
+      const draftAllowed = await tx.query<{ id: string }>(
+        "SELECT id FROM allowlist WHERE user_id = $1 AND email = $2",
+        [user.id, to],
+      );
+      if (!draftAllowed.rows[0]) {
+        return {
+          kind: "error",
+          code: "not_allowlisted",
+          message: `${to} is not on the allowlist. Add it in the Postbox dashboard or with allowlist_add first. No email was sent.`,
+        };
+      }
+      const insDraft = await tx.query<OutboxRow>(
+        `INSERT INTO outbox
+           (user_id, recipient, subject, body, html, body_chars, status, idempotency_key, provider_key, client_name, token_id, source, stamp_day, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'draft', $7, $8, $9, $10, $11, $12, $13)
+         RETURNING *`,
+        [
+          user.id,
+          to,
+          subject.value,
+          body.value,
+          html.value,
+          body.value.length,
+          idem.value,
+          providerIdempotencyKey(user.id, idem.value),
+          clientName,
+          input.tokenId ?? null,
+          input.source,
+          stampDay,
+          now,
+        ],
+      );
+      await audit(tx, {
+        userId: user.id,
+        actorType: input.actorType ?? "token",
+        actorId: input.actorId ?? input.tokenId ?? null,
+        action: "send.draft",
+        detail: { outbox_id: insDraft.rows[0].id, recipient: to, subject: subject.value, client: clientName, source: input.source },
+        ipHash: input.ipHash ?? null,
+      });
+      return { kind: "draft", row: insDraft.rows[0], user };
+    }
 
     if (user.killed) {
       return {
@@ -822,7 +1016,6 @@ export async function sendEmail(db: Db, input: SendInput): Promise<SendResult> {
       };
     }
 
-    const stampDay = berlinStampDay(now);
     if (!user.is_owner) {
       const used = await tx.query<{ n: number }>(
         `SELECT COUNT(*)::int AS n FROM outbox WHERE user_id = $1 AND stamp_day = $2 AND ${COUNTED_SEND}`,
@@ -835,13 +1028,15 @@ export async function sendEmail(db: Db, input: SendInput): Promise<SendResult> {
 
     const ins = await tx.query<OutboxRow>(
       `INSERT INTO outbox
-         (user_id, recipient, subject, body_chars, status, idempotency_key, provider_key, client_name, token_id, source, stamp_day, created_at)
-       VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7, $8, $9, $10, $11)
+         (user_id, recipient, subject, body, html, body_chars, status, idempotency_key, provider_key, client_name, token_id, source, stamp_day, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9, $10, $11, $12, $13)
        RETURNING *`,
       [
         user.id,
         to,
         subject.value,
+        body.value,
+        html.value,
         body.value.length,
         idem.value,
         providerIdempotencyKey(user.id, idem.value),
@@ -855,8 +1050,19 @@ export async function sendEmail(db: Db, input: SendInput): Promise<SendResult> {
     return { kind: "ready", row: ins.rows[0], user, key };
   });
 
-  if (prep.kind === "existing") return mapExisting(db, prep.row, now);
+  if (prep.kind === "existing") return mapExisting(db, prep.row, now, input.draft === true);
   if (prep.kind === "error") return { ok: false, code: prep.code, message: prep.message };
+  if (prep.kind === "draft") {
+    const quota = await getQuota(db, prep.user, now);
+    return {
+      ok: true,
+      duplicate: false,
+      draft: true,
+      outbox: toOutboxView(prep.row),
+      stamps_left: quota.stamps_left,
+      unlimited: quota.unlimited,
+    };
+  }
 
   const { row, user, key } = prep;
   const actorType = input.actorType ?? "token";
@@ -868,6 +1074,7 @@ export async function sendEmail(db: Db, input: SendInput): Promise<SendResult> {
     to,
     subject: subject.value,
     text: body.value,
+    html: html.value,
     idempotencyKey: row.provider_key,
   });
 

@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use Postbox in your work or writing, cite it like this."
+title: "Postbox"
+abstract: "Hosted MCP server and web dashboard that lets agents send email for their owner through the owner's own Resend key."
+type: software
+authors:
+  - literal: "Sarang"
+repository-code: "https://github.com/sarang-cmd/postbox"
+url: "https://postbox-mcp.vercel.app"
+license: MIT
+version: 1.0.0
+date-released: "2026-12-30"
+keywords:
+  - mcp
+  - email
+  - resend
+  - agents
+  - nextjs
