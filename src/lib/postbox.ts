@@ -234,10 +234,14 @@ export type QuotaInfo = {
   resets_at_local: string;
 };
 
+// A send uses a stamp when Resend accepts it (sent) or while delivery is unconfirmed (pending).
+// Failed sends do not count. The quota check, the send guard and the chart share this rule.
+const COUNTED_SEND = "status IN ('sent', 'pending')";
+
 export async function getQuota(db: Db, user: Pick<UserRow, "id" | "is_owner">, now: Date = new Date()): Promise<QuotaInfo> {
   const stampDay = berlinStampDay(now);
   const res = await db.query<{ n: number }>(
-    "SELECT COUNT(*)::int AS n FROM outbox WHERE user_id = $1 AND stamp_day = $2 AND status IN ('sent', 'pending')",
+    `SELECT COUNT(*)::int AS n FROM outbox WHERE user_id = $1 AND stamp_day = $2 AND ${COUNTED_SEND}`,
     [user.id, stampDay],
   );
   const used = Number(res.rows[0]?.n ?? 0);
@@ -346,9 +350,8 @@ export async function getDailyCounts(
   days = 14,
 ): Promise<Array<{ day: string; sent: number }>> {
   const list = stampDaysBack(now, days);
-  // Same rule as the stamp pool: held (pending) sends count, failed sends do not.
   const res = await db.query<{ stamp_day: string; n: number }>(
-    "SELECT stamp_day, COUNT(*)::int AS n FROM outbox WHERE user_id = $1 AND status IN ('sent', 'pending') AND stamp_day >= $2 GROUP BY stamp_day",
+    `SELECT stamp_day, COUNT(*)::int AS n FROM outbox WHERE user_id = $1 AND ${COUNTED_SEND} AND stamp_day >= $2 GROUP BY stamp_day`,
     [userId, list[0]],
   );
   const map = new Map<string, number>();
@@ -822,7 +825,7 @@ export async function sendEmail(db: Db, input: SendInput): Promise<SendResult> {
     const stampDay = berlinStampDay(now);
     if (!user.is_owner) {
       const used = await tx.query<{ n: number }>(
-        "SELECT COUNT(*)::int AS n FROM outbox WHERE user_id = $1 AND stamp_day = $2 AND status IN ('sent', 'pending')",
+        `SELECT COUNT(*)::int AS n FROM outbox WHERE user_id = $1 AND stamp_day = $2 AND ${COUNTED_SEND}`,
         [user.id, stampDay],
       );
       if (Number(used.rows[0]?.n ?? 0) >= STAMP_LIMIT_FREE) {

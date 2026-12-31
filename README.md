@@ -126,7 +126,7 @@ Exceeded limits return `429` with `Retry-After`.
 
 ## Run locally
 
-Requirements: Node.js 20 or newer, a Postgres database (Neon free plan works).
+Requirements: Node.js 22.x (as pinned in `package.json`), a Postgres database (Neon free plan works).
 
 ```bash
 cp .env.example .env.local
@@ -187,17 +187,18 @@ Redeploy after adding variables so the new build picks them up. A provider only 
 npm test
 ```
 
-50 tests in 5 files, about one minute:
+54 tests in 6 files, about one minute:
 
 - `tests/stamps.test.ts`: Berlin stamp day, reset at 07:30 Berlin, DST change days, remaining time.
 - `tests/crypto.test.ts`: Resend key encryption round trip, tamper detection, AAD binding, key rotation failure, token hashing, IP hashing, idempotency key derivation.
 - `tests/postbox.test.ts`: allowlisted send through a fake Resend server, reject non-allowlisted, stamp counting and reset, sends per day chart counts sent and pending sends and skips failed ones, idempotent retry, Resend idempotency header, failed and uncertain sends, allowlist add and remove, kill switch, key encryption and never returning the key, restricted key scope, rate limits, sign up cap, token scoping, export, owner unlimited sends, Obsidian mirror append (JSON and SSE), Obsidian failure does not break a send.
+- `tests/http.test.ts`: same-origin check for dashboard mutations, including the canonical public origin behind a reverse proxy, wrong or missing origin, and a malformed `POSTBOX_PUBLIC_URL`.
 - `tests/mcp.test.ts`: bearer auth, 401 and 429 behavior, initialize, tools/list, all five tools over JSON-RPC, batch requests, tool errors.
 - `tests/obsidian.test.ts`: append tool selection, parameter names, and the `brain` vault argument when the tool declares one.
 
 Tests use PGlite (Postgres in process) with the real schema and service code.
 
-The signed-in dashboard and connect page were also clicked through in a cloud browser against a seeded free account and a seeded owner account, with a local fake Resend server and a local fake Obsidian MCP server. The run covered every button at desktop width and the layout at 390px. Test sessions used Auth.js session tokens signed with the local secret; the app has no test login route.
+The signed-in dashboard and connect page were also clicked through in a cloud browser against a seeded free account and a seeded owner account, with a local fake Resend server and a local fake Obsidian MCP server. The run covered every button at desktop width and the layout at 390px. Test sessions used Auth.js session tokens signed with the local secret; the app has no test login route. The public pages (landing, sign in, privacy, terms, abuse) were checked in a cloud browser at desktop and mobile widths on the Vercel production URL.
 
 ## Project layout
 
@@ -222,8 +223,6 @@ Stack: Next.js 15 (App Router), React 19, Auth.js v5 (JWT sessions), Neon Postgr
 
 ## TODO
 
-- Real OAuth sign in with production GitHub and Google credentials has not been exercised end to end yet. The owner needs to create both OAuth apps, add the four variables on Vercel and redeploy.
-- A real send through a real Resend key has not been tested from this repo. The send path is tested against a fake Resend server only. The owner should add his key in the dashboard and send to his own address first. Delivery to anyone else also needs a verified domain at Resend and a matching sender address.
+- Real sign in: Google sign in in production and a real Resend send to the owner's own address have been exercised. GitHub sign in through the real GitHub OAuth app has not been clicked through in a browser yet. Sending to other recipients needs a verified domain at Resend and a matching sender address.
 - The Obsidian mirror has been tested against a fake Obsidian MCP server (JSON and SSE), not against the owner's live Obsidian MCP address. The address must be reachable from Vercel over Streamable HTTP. If the live server names its append tool differently (no exact match and no append in the name), enabling the mirror fails with a clear message and `src/lib/obsidian.ts` needs that tool name added.
-- The signed-in dashboard and connect page were clicked through in a real cloud browser against seeded test accounts and local fake Resend and Obsidian servers (desktop and 390px). Sign in with real GitHub and Google credentials in a browser is still untested (see the first item). The public pages (landing, sign in, privacy, terms, abuse) were checked in a cloud browser at desktop and mobile widths with the Vercel production URL.
 - The Obsidian mirror address is not filtered by resolved IP (loopback and private ranges are allowed). It is owner only, so the risk is limited to the owner's own account. Add a private address block once the tunnel address is settled.
