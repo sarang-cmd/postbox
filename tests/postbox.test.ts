@@ -574,7 +574,18 @@ describe("HTML email, drafts, search and activity", () => {
       status: "sent",
     });
 
-    const badHtml = ["<script>alert(1)</script>", '<a href="javascript:alert(1)">x</a>', '<iframe src="https://example.com"></iframe>', "x".repeat(40001), "   "];
+    const badHtml = [
+      "<script>alert(1)</script>",
+      '<a href="javascript:alert(1)">x</a>',
+      '<iframe src="https://example.com"></iframe>',
+      '<p onclick="alert(1)">x</p>',
+      '<img src="x" onerror="alert(1)">',
+      '<svg onload="alert(1)"></svg>',
+      '<a href="vbscript:msgbox(1)">x</a>',
+      '<meta http-equiv="refresh" content="0;url=https://example.com">',
+      "x".repeat(40001),
+      "   ",
+    ];
     for (const [index, bad] of badHtml.entries()) {
       const out = await send(free.id, "free@example.com", `html-bad-${index}`, NOON, { html: bad });
       expect(out.ok).toBe(false);

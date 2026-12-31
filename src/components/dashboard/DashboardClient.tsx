@@ -16,6 +16,7 @@ import type { DashboardState } from "./types";
 
 const POLL_MS = 3000;
 const RETRY_MS = 8000;
+const REQUEST_TIMEOUT_MS = 8000;
 
 function DashboardSkeleton() {
   return (
@@ -52,9 +53,12 @@ export function DashboardClient() {
   const load = useCallback(async (manual = false) => {
     if (inFlight.current) return;
     inFlight.current = true;
+    const controller = new AbortController();
+    // A stalled request must not leave the dashboard stuck on Live. Abort it and show the paused state.
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     if (manual) setRefreshing(true);
     try {
-      const res = await fetch("/api/me", { cache: "no-store" });
+      const res = await fetch("/api/me", { cache: "no-store", signal: controller.signal });
       if (res.status === 401) {
         window.location.href = "/signin?next=/dashboard";
         return;
@@ -67,13 +71,15 @@ export function DashboardClient() {
       setUpdatedAt(new Date());
       setLive("live");
     } catch (err) {
+      const timedOut = (err as Error).name === "AbortError";
       if (stateRef.current) {
         // Keep the last good data. The indicator offers a manual refresh and the poll retries on its own.
         setLive("stale");
       } else {
-        setLoadError((err as Error).message || "Could not load your dashboard. Try again.");
+        setLoadError(timedOut ? "The dashboard took too long to respond. Try again." : (err as Error).message || "Could not load your dashboard. Try again.");
       }
     } finally {
+      clearTimeout(timeout);
       inFlight.current = false;
       if (manual) setRefreshing(false);
     }

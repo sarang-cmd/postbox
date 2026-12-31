@@ -42,10 +42,10 @@ Four templates live in `src/lib/templates.ts` and are shown on the `/templates` 
 | Longer letter | A calm update, a launch note or one idea told properly with an example. | HTML and plain text |
 | Plain text | A quick personal note that should look like a normal email from a person. | Plain text only |
 
-- Same fonts as the site: Instrument Serif for headlines and the sign off, Instrument Sans for body text, JetBrains Mono for the small label. Font stacks fall back to Georgia, Helvetica or Arial and system monospace in mail clients that block web fonts.
+- Same fonts as the site: Instrument Serif for headlines and the sign off, Instrument Sans for body text, JetBrains Mono for the small label. The latin woff2 files are checked into `public/fonts` and each template loads them with `@font-face` from `https://postbox-mcp.vercel.app/fonts/`. Mail clients that block web fonts fall back to Georgia, Helvetica or Arial and system monospace. If you host Postbox on another domain, replace that URL with your own or remove the `@font-face` lines.
 - Same neutral palette as the site: warm paper background `#f1ede4`, off white card `#fffdf8` and ink `#16181c` in light mode, near black `#0a0b0d`, card `#13161a` and warm ink `#f3f0ea` in dark mode. Dark mode uses `@media (prefers-color-scheme: dark)` in the head of each HTML template.
 - No gradients, no purple, no emoji, no images, no scripts, no tracking pixels and no invented quotes, stats or testimonials. Placeholders sit in `[brackets]`.
-- The `/templates` page renders each template in a sandboxed frame (`sandbox="allow-same-origin"`, no scripts), with a Light and Dark toggle and Copy HTML and Copy text buttons. Each template lists what it is for, what to change and how to send it with MCP.
+- The `/templates` page lists what each template is for, what to change and how to send it with MCP. The three HTML templates render in a sandboxed frame (`sandbox="allow-same-origin"`, no scripts) with a Light and Dark toggle and Copy HTML and Copy text buttons, using the same font files as the site. The Plain text template shows the text with a Copy plain text button.
 - To send one with `send_email`: copy the HTML and the plain text, fill in the bracketed fields in both, then call `send_email` with the plain text in `body`, the formatted version in `html`, the recipient in `to`, the subject in `subject` and a new `idempotency_key`. For the Plain text template, leave `html` out.
 
 ![The First email template card on the templates page, with its instructions and live preview](docs/screenshots/template-first-email.jpg)
@@ -55,7 +55,7 @@ Four templates live in `src/lib/templates.ts` and are shown on the `/templates` 
 1. The agent calls `send_email` with `to`, `subject`, `body` and a required `idempotency_key`, plus optional `html` and `draft`.
 2. Postbox authenticates the bearer token, applies rate limits, and takes a per-account advisory lock.
 3. If the account already has an outbox row with that idempotency key, Postbox returns the first result without calling Resend again. A key cannot switch between draft and sent: a real send with a draft key returns `draft_exists`, and a draft with a spent key returns `idempotency_used`.
-4. Inputs are validated: one recipient email, a one line subject up to 200 characters, plain text body up to 20000 characters, optional HTML up to 40000 characters. HTML with `<script`, `<iframe`, `<object`, `<embed` or `javascript:` is refused.
+4. Inputs are validated: one recipient email, a one line subject up to 200 characters, plain text body up to 20000 characters, optional HTML up to 40000 characters. HTML is checked for obvious injection: script, iframe, frame, object, embed, applet, SVG, math, form, base and link tags, inline event handlers such as `onclick=` or `onerror=`, meta refresh and `javascript:`, `vbscript:` and `data:` URLs are refused. This is a guard, not a full sanitizer, so only send HTML you wrote.
 5. For a real send, Postbox checks the kill switch, the saved Resend key, the allowlist and the stamp pool. A refused send spends nothing.
 6. It writes a `pending` outbox row with the body and HTML, then calls Resend with its own `Idempotency-Key` header, derived from the account id and the owner's key, never the raw key.
 7. On success the row becomes `sent` and one stamp is spent. A 4xx from Resend marks it `failed` and no stamp is spent. A timeout, network error or 5xx leaves it `pending`: the stamp stays held, a retry with the same key returns `interrupted`, and Postbox never resends automatically.
@@ -163,8 +163,8 @@ Exceeded limits return `429` with `Retry-After`. Live dashboard polling adds abo
 - Resend keys are encrypted at rest (AES-256-GCM, random IV, AAD bound to the account id) and never leave the server. The dashboard only sees `hasKey`, `last4`, scope and timestamps.
 - Every query is parameterized. Every input is validated with zod or dedicated validators: emails, subject, body, HTML, idempotency key, sender address, token names, URLs. The Obsidian MCP address must be `http://` or `https://` with no embedded credentials, and only the owner account can set it.
 - Email bodies and HTML are stored in the outbox so the owner can read an email again with `get_email`. They are never written to audit rows, logs or error messages. MCP activity rows keep only a short detail (tool arguments and message text, no bodies).
-- HTML email is optional and checked: scripts, iframes, embedded objects and `javascript:` links are refused. The MCP request body limit is 96 KB so a maximum size HTML template plus its plain text fits.
-- The `/templates` preview frames are sandboxed without script permission (`sandbox="allow-same-origin"`). The templates themselves have no scripts, images or external URLs.
+- HTML email is optional and checked for obvious injection: script, iframe, frame, object, embed, applet, SVG, math, form, base and link tags, inline event handlers, meta refresh and `javascript:`, `vbscript:` and `data:` URLs are refused. It is not a full sanitizer. The MCP request body limit is 96 KB, which fits the provided templates together with their plain text.
+- The `/templates` preview frames are sandboxed without script permission (`sandbox="allow-same-origin"`). The templates themselves have no scripts or images. Their only external references are the font files on the Postbox site; remove the `@font-face` lines if you need a fully self-contained message.
 - Dashboard mutations require a same-origin `Origin` header (CSRF guard). Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` on HTTPS. Session max age is 30 days.
 - Authorization is per account. Every query that touches tokens, allowlist, outbox, email detail, search, activity, settings or the kill switch is scoped by the signed in user id. Agents can only act for the account that owns the bearer token. The Obsidian setting is owner only on the server side.
 - External calls have timeouts: Resend 10 seconds for sends and 8 seconds for key checks (override with `POSTBOX_RESEND_TIMEOUT_MS` for tests), Obsidian MCP 6 seconds per call. Redirects are not followed for Resend or Obsidian.
@@ -245,34 +245,33 @@ npm test
 - `tests/postbox.test.ts` (26): allowlisted send through a fake Resend server, optional HTML send and HTML safety checks, draft storage (no stamp, no Resend call, allowlist still enforced, key rules), `get_email`, `search_sent` with escaped wildcards, activity retention (last 200 rows, newest first, owner scoped), stamp counting and reset, sends per day chart, idempotent retry, failed and uncertain sends, allowlist add and remove, kill switch, key encryption, restricted key scope, rate limits, sign up cap, token scoping, export, owner unlimited sends, Obsidian mirror (JSON and SSE).
 - `tests/http.test.ts` (4): same-origin check for dashboard mutations, including the canonical public origin behind a reverse proxy, wrong or missing origin, and a malformed `POSTBOX_PUBLIC_URL`.
 - `tests/mcp.test.ts` (16): bearer auth, 401 and 429 behavior, initialize, tools/list, all nine tools over JSON-RPC, drafts, full email reads, search, owner scoping on `get_email` and `search_sent`, quota and allowlist tools, activity rows with ok, rejected and failed results plus rate limit rows, batch requests, tool errors.
-- `tests/templates.test.ts` (3): four templates present, three HTML templates carry both color schemes and the site fonts and pass `validateHtml`, and no dashes, emoji, gradients, purple, scripts or fake proof.
+- `tests/templates.test.ts` (3): four templates present, three HTML templates carry both color schemes and `@font-face` rules for the site fonts (the woff2 files must exist in `public/fonts`) and pass `validateHtml`, and no dashes, emoji, gradients, purple, scripts or fake proof.
 - `tests/obsidian.test.ts` (2): append tool selection, parameter names, and the `brain` vault argument when the tool declares one.
 
-CI in `.github/workflows/ci.yml` runs on every push to `main` and every pull request: `npm ci`, `npm run typecheck`, `npm test`, `npm run build` on Node 22.
+CI in `.github/workflows/ci.yml` runs on every push to `main` and every pull request: `npm ci`, `npm run typecheck`, `npm test`, `npm run build` on Node 22. It passed on GitHub on the final commit of this release.
 
 ## Screenshots
 
-All screenshots come from the running app in a Chromium browser. They show a local test account (`postbox-test-free@example.com`) on a local dev server with a local Resend stub. The data is real app state produced by real MCP calls (sends, a refused send, a failed send, a draft, activity rows). Nothing in the images is edited or mocked markup.
+All screenshots come from the running app in a Chromium browser. The dashboard screenshots show a local test account (`postbox-test-free@example.com`) on a local dev server with a local Resend stub. The data is real app state produced by real MCP calls (sends, a refused send, a failed send, a draft, activity rows). Nothing in the images is edited or mocked markup. `connect.jpg` shows the same test account with `POSTBOX_PUBLIC_URL` set to the production URL, and `template-first-email.jpg` was captured from the local dev server with the real site fonts loaded.
 
 | File | What it shows |
 | --- | --- |
-| `docs/screenshots/dashboard-live.jpg` | The dashboard at 1440px: Live pill, stamps, Resend key, live activity with ok, failed and rejected rows, allowlist, clients, outbox with sent, failed and draft rows, and the email templates card. |
-| `docs/screenshots/connect.jpg` | The connect page with the MCP URL, bearer token, agent rules, tool reference and templates link. |
-| `docs/screenshots/template-first-email.jpg` | The First email template card on `/templates`: purpose, fields to change, send instructions and the light mode preview. |
-| `docs/screenshots/dashboard-mobile.jpg` | The whole dashboard at 390px width with the Live pill and the activity view. |
+| `docs/screenshots/dashboard-live.jpg` | The dashboard at 1440px: Live pill, stamps, Resend key, live activity rows (newest first; failed and rejected calls sit lower in the list), allowlist, clients, outbox with sent, failed and draft rows, and the email templates card. |
+| `docs/screenshots/connect.jpg` | The connect page with the production MCP URL, bearer token, agent rules, tool reference and templates link. |
+| `docs/screenshots/template-first-email.jpg` | The First email template card on `/templates`: purpose, fields to change, send instructions and the light mode preview in the site fonts. |
+| `docs/screenshots/dashboard-mobile.jpg` | The whole dashboard at 375px width with the Live pill and the activity view. |
 
-Browser checks during the build of this version covered: dashboard live updates from a real MCP call without a reload, the paused state and Refresh fallback when `/api/me` fails, activity order and result labels, the templates page previews in light and dark, 390px layout without horizontal page overflow, and the connect page tool list.
+Browser checks during the build of this version covered: dashboard live updates from a real MCP call without a reload, the paused state and Refresh fallback when `/api/me` fails, activity order and result labels, the templates page previews in light and dark with Instrument fonts loaded, 375px and 390px layout without horizontal page overflow, and the connect page tool list.
 
 ## What is still untested
 
 - Real GitHub OAuth sign in in a browser. Google sign in and one real Resend send to the owner's own address have been exercised in production. Real GitHub sign in through the OAuth app has not been clicked through yet.
 - Real delivery to other recipients needs a verified domain at Resend and a matching sender address. Only own-address test sends have happened.
-- The CI workflow has not run on GitHub yet. The same three commands pass locally. The first run happens on the next push.
 - Email templates are previewed in Chromium only. Gmail, Outlook, Apple Mail and other clients, and their dark mode handling, have not been checked. The styles use tables and inline styles for that reason, but it is unverified.
 - The Obsidian mirror has been tested against a fake Obsidian MCP server (JSON and SSE), not against the owner's live Obsidian MCP address. The address must be reachable from Vercel over Streamable HTTP.
 - Drafts can be stored, listed in the dashboard and read with `get_email`, but there is no send-draft or approve-draft flow yet. Sending a draft means calling `send_email` again with a new idempotency key.
 - `get_email` returns bodies stored from this version onward. Outbox rows created before it have an empty body.
-- Phone width was checked in a Chromium browser at 390px, not on a physical phone.
+- Phone width was checked in a Chromium browser at 375px and 390px, not on a physical phone.
 - The social preview image is in the repo at `docs/social-preview.png` (1280x640 PNG). GitHub only shows it after it is uploaded by hand in the repository settings.
 - The Obsidian mirror address is not filtered by resolved IP (loopback and private ranges are allowed). It is owner only, so the risk is limited to the owner's own account.
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CopyButton } from "@/components/CopyButton";
-import { EMAIL_TEMPLATES, type EmailTemplate } from "@/lib/templates";
+import { EMAIL_TEMPLATES, TEMPLATE_FONT_BASE, type EmailTemplate } from "@/lib/templates";
 
 const LIGHT_PREVIEW = `<style>
 body, .pb-bg { background: #f1ede4 !important; }
@@ -33,12 +33,14 @@ body, .pb-bg { background: #0a0b0d !important; }
 </style>`;
 
 function previewDoc(template: EmailTemplate, scheme: "light" | "dark"): string {
-  const html = template.html ?? "";
+  // The copied HTML points at the production font files. The preview loads the same files from this site
+  // so the frames show the real fonts on any host, including local development.
+  const html = (template.html ?? "").replaceAll(TEMPLATE_FONT_BASE, "/fonts/");
   return html.replace("</head>", `${scheme === "dark" ? DARK_PREVIEW : LIGHT_PREVIEW}</head>`);
 }
 
 // The templates are static and trusted, so the frame keeps the same origin for measuring but never runs scripts.
-function fitFrame(frame: HTMLIFrameElement | null) {
+function measureFrame(frame: HTMLIFrameElement | null) {
   if (!frame) return;
   try {
     const doc = frame.contentDocument;
@@ -48,6 +50,19 @@ function fitFrame(frame: HTMLIFrameElement | null) {
     }
   } catch {
     // Keep the CSS fallback height when the frame cannot be measured.
+  }
+}
+
+function fitFrame(frame: HTMLIFrameElement | null) {
+  measureFrame(frame);
+  try {
+    const doc = frame?.contentDocument;
+    if (doc?.fonts?.ready) {
+      // Measure again after the web fonts load, because the line breaks move.
+      void doc.fonts.ready.then(() => measureFrame(frame)).catch(() => {});
+    }
+  } catch {
+    // Keep the measured height when the font list cannot be read.
   }
 }
 
@@ -104,24 +119,26 @@ export function TemplatesBrowser() {
             <div className="template-preview">
               <div className="template-preview-bar">
                 <span className="template-preview-label">Preview</span>
-                <div className="seg" role="group" aria-label="Preview color scheme">
-                  <button
-                    type="button"
-                    className={`seg-btn ${scheme === "light" ? "is-on" : ""}`}
-                    aria-pressed={scheme === "light"}
-                    onClick={() => setScheme("light")}
-                  >
-                    Light
-                  </button>
-                  <button
-                    type="button"
-                    className={`seg-btn ${scheme === "dark" ? "is-on" : ""}`}
-                    aria-pressed={scheme === "dark"}
-                    onClick={() => setScheme("dark")}
-                  >
-                    Dark
-                  </button>
-                </div>
+                {template.html && (
+                  <div className="seg" role="group" aria-label="Preview color scheme">
+                    <button
+                      type="button"
+                      className={`seg-btn ${scheme === "light" ? "is-on" : ""}`}
+                      aria-pressed={scheme === "light"}
+                      onClick={() => setScheme("light")}
+                    >
+                      Light
+                    </button>
+                    <button
+                      type="button"
+                      className={`seg-btn ${scheme === "dark" ? "is-on" : ""}`}
+                      aria-pressed={scheme === "dark"}
+                      onClick={() => setScheme("dark")}
+                    >
+                      Dark
+                    </button>
+                  </div>
+                )}
               </div>
               {template.html ? (
                 <iframe

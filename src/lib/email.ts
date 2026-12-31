@@ -38,7 +38,12 @@ export function validateBody(input: unknown): { ok: true; value: string } | { ok
   return { ok: true, value };
 }
 
-// Optional HTML version of the email. Scripts, frames and embedded objects are refused.
+// Optional HTML version of the email. This is a guard against obvious injection, not a full sanitizer:
+// script, frame, object, embed, SVG, math, form, base and link tags, inline event handlers, meta
+// refresh and javascript:, vbscript: and data: URLs are refused.
+const UNSAFE_HTML_RE =
+  /<\s*(script|iframe|frame|frameset|object|embed|applet|svg|math|form|base|link)\b|\son[a-z]+\s*=|\bhttp-equiv\s*=|\b(?:javascript|vbscript|data)\s*:/i;
+
 export function validateHtml(input: unknown): { ok: true; value: string | null } | { ok: false; message: string } {
   if (input === undefined || input === null) return { ok: true, value: null };
   if (typeof input !== "string") return { ok: false, message: "html must be a string" };
@@ -46,8 +51,11 @@ export function validateHtml(input: unknown): { ok: true; value: string | null }
   if (value.trim().length < 1) return { ok: false, message: "html must not be empty" };
   if (value.length > MAX_HTML) return { ok: false, message: `html must be at most ${MAX_HTML} characters` };
   if (value.includes("\u0000")) return { ok: false, message: "html must not contain null bytes" };
-  if (/<\s*(script|iframe|object|embed)\b/i.test(value) || /javascript:/i.test(value)) {
-    return { ok: false, message: "html must not contain scripts, iframes, embedded objects or javascript links" };
+  if (UNSAFE_HTML_RE.test(value)) {
+    return {
+      ok: false,
+      message: "html must not contain scripts, frames, embedded objects, SVG, forms, inline event handlers, meta refresh or script links",
+    };
   }
   return { ok: true, value };
 }

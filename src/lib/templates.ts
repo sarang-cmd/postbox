@@ -1,6 +1,15 @@
 // Email templates that match the Postbox palette and type. No external images, no tracking,
 // no scripts. Each HTML template carries light styles plus a prefers-color-scheme dark theme.
-// Placeholders sit in [square brackets] so they are easy to find and replace.
+// The site fonts are served from public/fonts and declared with absolute @font-face URLs so both
+// the preview frames and sent mail can load them. Placeholders sit in [square brackets].
+
+export const TEMPLATE_FONT_BASE = "https://postbox-mcp.vercel.app/fonts/";
+
+const FONT_FACES = `  @font-face { font-family: 'Instrument Sans'; font-style: normal; font-weight: 400 700; font-display: swap; src: url('${TEMPLATE_FONT_BASE}instrument-sans-latin.woff2') format('woff2'); }
+  @font-face { font-family: 'Instrument Serif'; font-style: normal; font-weight: 400; font-display: swap; src: url('${TEMPLATE_FONT_BASE}instrument-serif-latin.woff2') format('woff2'); }
+  @font-face { font-family: 'Instrument Serif'; font-style: italic; font-weight: 400; font-display: swap; src: url('${TEMPLATE_FONT_BASE}instrument-serif-latin-italic.woff2') format('woff2'); }
+  @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 100 800; font-display: swap; src: url('${TEMPLATE_FONT_BASE}jetbrains-mono-latin.woff2') format('woff2'); }
+`;
 
 export type EmailTemplate = {
   id: string;
@@ -24,7 +33,7 @@ function emailShell(subject: string, body: string): string {
 <meta name="supported-color-schemes" content="light dark">
 <title>${subject}</title>
 <style>
-  body { margin: 0; padding: 0; width: 100% !important; background: #f1ede4; }
+${FONT_FACES}  body { margin: 0; padding: 0; width: 100% !important; background: #f1ede4; }
   table { border-collapse: collapse; }
   .pb-bg { background: #f1ede4; }
   .pb-card { background: #fffdf8; border: 1px solid #e2dcd0; }

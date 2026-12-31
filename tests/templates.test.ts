@@ -1,6 +1,8 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { validateHtml } from "@/lib/email";
-import { EMAIL_TEMPLATES, getTemplate } from "@/lib/templates";
+import { EMAIL_TEMPLATES, TEMPLATE_FONT_BASE, getTemplate } from "@/lib/templates";
 
 describe("email templates", () => {
   it("ships four templates: first email, short note, longer letter and plain text", () => {
@@ -29,9 +31,22 @@ describe("email templates", () => {
       expect(html).toContain("Instrument Sans");
       expect(html).toContain("Instrument Serif");
       expect(html).toContain("JetBrains Mono");
+      expect(html).toContain("@font-face");
+      expect(html).toContain(TEMPLATE_FONT_BASE);
+      const fontFiles = [...html.matchAll(/url\('https:\/\/postbox-mcp\.vercel\.app\/fonts\/([a-z-]+\.woff2)'\)/g)].map((match) => match[1]);
+      expect(fontFiles).toEqual([
+        "instrument-sans-latin.woff2",
+        "instrument-serif-latin.woff2",
+        "instrument-serif-latin-italic.woff2",
+        "jetbrains-mono-latin.woff2",
+      ]);
+      for (const file of fontFiles) {
+        expect(existsSync(join(process.cwd(), "public", "fonts", file))).toBe(true);
+      }
+      expect(html.replace(/url\('https:\/\/postbox-mcp\.vercel\.app\/fonts\/[a-z-]+\.woff2'\)/g, "")).not.toMatch(/url\(/i);
       expect(html).toContain("background: #f1ede4");
       expect(html).toContain("background: #0a0b0d");
-      expect(html).not.toMatch(/<img|<script|url\(/i);
+      expect(html).not.toMatch(/<img|<script/i);
       expect(html.length).toBeLessThanOrEqual(40000);
       expect(validateHtml(html)).toEqual({ ok: true, value: html });
     }
