@@ -42,8 +42,8 @@ export default async function SignInPage({
             <span className="eyebrow">Sign in</span>
             <h1>Open your postbox.</h1>
             <p>
-              Use GitHub or Google. Postbox reads your verified email address and nothing else. A new account starts with
-              your own email as the only allowed recipient.
+              Use GitHub or Google. Postbox reads your verified email address, plus your name, avatar and GitHub login if
+              the provider shares them. A new account starts with your own email as the only allowed recipient.
             </p>
             {configured ? (
               <OAuthButtons providers={oauthProviders} callbackUrl={callbackUrl} />

@@ -7,7 +7,7 @@ const rpcId = { value: 0 };
 type McpTool = {
   name?: unknown;
   description?: unknown;
-  inputSchema?: { properties?: Record<string, unknown>; required?: unknown };
+  inputSchema?: { type?: unknown; properties?: Record<string, unknown>; required?: unknown };
 };
 
 type Session = {
@@ -212,16 +212,26 @@ export async function appendObsidianLine(
   timeoutMs = 6000,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   try {
-    const { session } = await openSession(input.url, timeoutMs);
+    const { session, tools } = await openSession(input.url, timeoutMs);
+    const args: Record<string, string> = {
+      [input.pathParam]: input.notePath,
+      [input.contentParam]: `${input.line}\n`,
+    };
+    // Some Obsidian MCP servers expose several vaults and take a vault argument.
+    // When the append tool declares one, target the owner's "brain" vault.
+    const picked = tools.find((t) => t?.name === input.tool);
+    const props =
+      picked?.inputSchema?.properties && typeof picked.inputSchema.properties === "object"
+        ? Object.keys(picked.inputSchema.properties)
+        : [];
+    const vaultParam = props.find((p) => p.toLowerCase() === "vault");
+    if (vaultParam) args[vaultParam] = "brain";
     const result = (await rpc(
       session,
       "tools/call",
       {
         name: input.tool,
-        arguments: {
-          [input.pathParam]: input.notePath,
-          [input.contentParam]: `${input.line}\n`,
-        },
+        arguments: args,
       },
       { timeoutMs },
     )) as { isError?: boolean; content?: Array<{ text?: string }> } | null;
