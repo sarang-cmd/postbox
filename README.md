@@ -83,10 +83,11 @@ Connected clients: each bearer token is a client. The token name appears in the 
 
 Owner accounts can turn on a mirror that appends one line per sent email to a note in their Obsidian vault through an Obsidian MCP server.
 
-- Where: dashboard, Mirror card. Paste the MCP address, for example `https://YOUR-TUNNEL/mcp`, choose the note path (default `10 Meta/Postbox Outbox.md`), then test and turn it on.
-- Transport: MCP Streamable HTTP only. Postbox opens a session (`initialize`, `notifications/initialized`), calls `tools/list`, picks an append style tool (by name or description, preferring one that takes a path and content), and calls it with the path and the line. It understands JSON and SSE responses.
+- Where: dashboard, Mirror card. Paste the MCP address, for example `https://YOUR-TUNNEL/mcp`, then test and turn it on. The note path is fixed at `10 Meta/Postbox Outbox.md`.
+- Transport: MCP Streamable HTTP only. Postbox opens a session (`initialize`, `notifications/initialized`), calls `tools/list`, picks an append style tool (by exact name first, then any tool with append in its name), and calls it with the path and the line. It understands JSON and SSE responses.
+- Vault: if the discovered append tool declares a `vault` argument, Postbox sends `brain`. A server that is already configured with one vault (the common mcp-obsidian setup) takes no vault argument and needs none.
 - Append format: `- YYYY-MM-DD HH:MM Berlin | recipient | subject` (a Markdown list item, Berlin time).
-- The address must be an `http://` or `https://` URL without a username or password. Because Vercel has to reach it, it must be a public tunnel to your Obsidian MCP server. The vault is the one that MCP server is configured with; Postbox does not pass a vault name. The setting is owner only, and the server fetches the address only while saving it and while mirroring.
+- The address must be an `http://` or `https://` URL without a username or password. Because Vercel has to reach it, it must be a public tunnel to your Obsidian MCP server. The setting is owner only, and the server fetches the address only while saving it and while mirroring.
 - A failed mirror append is recorded on the outbox row (`mirror_status`) and never blocks or fails the send.
 - Everyone else sees no mirror card. They can download the outbox as Markdown from the dashboard.
 
@@ -185,12 +186,13 @@ Redeploy after adding variables so the new build picks them up. A provider only 
 npm test
 ```
 
-48 tests in 4 files, about one minute:
+50 tests in 5 files, about one minute:
 
 - `tests/stamps.test.ts`: Berlin stamp day, reset at 07:30 Berlin, DST change days, remaining time.
 - `tests/crypto.test.ts`: Resend key encryption round trip, tamper detection, AAD binding, key rotation failure, token hashing, IP hashing, idempotency key derivation.
 - `tests/postbox.test.ts`: allowlisted send through a fake Resend server, reject non-allowlisted, stamp counting and reset, idempotent retry, Resend idempotency header, failed and uncertain sends, allowlist add and remove, kill switch, key encryption and never returning the key, restricted key scope, rate limits, sign up cap, token scoping, export, owner unlimited sends, Obsidian mirror append (JSON and SSE), Obsidian failure does not break a send.
 - `tests/mcp.test.ts`: bearer auth, 401 and 429 behavior, initialize, tools/list, all five tools over JSON-RPC, batch requests, tool errors.
+- `tests/obsidian.test.ts`: append tool selection, parameter names, and the `brain` vault argument when the tool declares one.
 
 Tests use PGlite (Postgres in process) with the real schema and service code.
 
@@ -219,7 +221,7 @@ Stack: Next.js 15 (App Router), React 19, Auth.js v5 (JWT sessions), Neon Postgr
 
 - Real OAuth sign in with production GitHub and Google credentials has not been exercised end to end yet. The owner needs to create both OAuth apps, add the four variables on Vercel and redeploy.
 - A real send through a real Resend key has not been tested from this repo. The send path is tested against a fake Resend server only. The owner should add his key in the dashboard and send to his own address first. Delivery to anyone else also needs a verified domain at Resend and a matching sender address.
-- The Obsidian mirror has been tested against a fake Obsidian MCP server (JSON and SSE), not against the owner's live Obsidian MCP address. The address must be reachable from Vercel over Streamable HTTP.
-- The UI has not been checked in a real desktop or mobile browser during the build (the build machine had no working browser). Automated HTTP checks covered pages and APIs.
+- The Obsidian mirror has been tested against a fake Obsidian MCP server (JSON and SSE), not against the owner's live Obsidian MCP address. The address must be reachable from Vercel over Streamable HTTP. If the live server names its append tool differently (no exact match and no append in the name), enabling the mirror fails with a clear message and `src/lib/obsidian.ts` needs that tool name added.
+- The signed-in dashboard and connect page have been typechecked and exercised over HTTP, not clicked through in a real browser. The public pages (landing, sign in, privacy, terms, abuse) were checked in a cloud browser at desktop and mobile widths with the Vercel production URL.
 - The Obsidian mirror address is not filtered by resolved IP (loopback and private ranges are allowed). It is owner only, so the risk is limited to the owner's own account. Add a private address block once the tunnel address is settled.
 - Commit a `package-lock.json` (`npm install`, then commit it) so installs use the lockfile. Vercel currently installs from the exact pinned versions in `package.json`.
