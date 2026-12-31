@@ -346,8 +346,9 @@ export async function getDailyCounts(
   days = 14,
 ): Promise<Array<{ day: string; sent: number }>> {
   const list = stampDaysBack(now, days);
+  // Same rule as the stamp pool: held (pending) sends count, failed sends do not.
   const res = await db.query<{ stamp_day: string; n: number }>(
-    "SELECT stamp_day, COUNT(*)::int AS n FROM outbox WHERE user_id = $1 AND status = 'sent' AND stamp_day >= $2 GROUP BY stamp_day",
+    "SELECT stamp_day, COUNT(*)::int AS n FROM outbox WHERE user_id = $1 AND status IN ('sent', 'pending') AND stamp_day >= $2 GROUP BY stamp_day",
     [userId, list[0]],
   );
   const map = new Map<string, number>();

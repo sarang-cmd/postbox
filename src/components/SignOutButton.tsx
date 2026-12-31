@@ -13,7 +13,9 @@ export function SignOutButton() {
       onClick={async () => {
         setBusy(true);
         try {
-          await signOut({ callbackUrl: "/" });
+          // Clear the session cookie, then navigate on the current origin. This also works behind a reverse proxy.
+          await signOut({ redirect: false, callbackUrl: "/" });
+          window.location.assign("/");
         } catch {
           setBusy(false);
         }

@@ -390,6 +390,8 @@ describe("idempotency and provider failures", () => {
       expect(res.message).toContain("No email was sent.");
     }
     expect((await getQuota(db, free, NOON)).stamps_left).toBe(5);
+    // A failed send is not held and does not show up in the sends-per-day chart.
+    expect(await getDailyCounts(db, free.id, NOON, 1)).toEqual([{ day: "2026-12-30", sent: 0 }]);
     const rows = await listOutbox(db, free.id);
     expect(rows).toHaveLength(1);
     expect(rows[0].status).toBe("failed");
@@ -417,7 +419,10 @@ describe("idempotency and provider failures", () => {
       expect(res.message).toContain("unconfirmed");
     }
     expect((await getQuota(db, free, NOON)).stamps_left).toBe(4);
+    // The chart counts a held send the same way the stamp pool does.
+    expect(await getDailyCounts(db, free.id, NOON, 1)).toEqual([{ day: "2026-12-30", sent: 1 }]);
     const rows = await listOutbox(db, free.id);
+    expect(rows).toHaveLength(1);
     expect(rows[0].status).toBe("pending");
     expect(rows[0].error).toContain("server error");
     const replay = await send(free.id, "free@example.com", "unknown-1");
@@ -434,6 +439,7 @@ describe("idempotency and provider failures", () => {
       expect(timedOut.message).toContain("timeout");
     }
     expect((await getQuota(db, free, NOON)).stamps_left).toBe(3);
+    expect(await getDailyCounts(db, free.id, NOON, 1)).toEqual([{ day: "2026-12-30", sent: 2 }]);
     expect(emailRequests()).toHaveLength(2);
   });
 });

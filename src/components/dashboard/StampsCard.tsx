@@ -23,7 +23,7 @@ export function StampsCard({ state }: { state: DashboardState }) {
           <p className="card-desc">
             {quota.unlimited
               ? "Owner account. No daily cap, no stamps spent."
-              : "One shared pool of five sends per stamp day. A stamp is spent only when Resend accepts the message."}
+              : "One shared pool of five sends per stamp day. A stamp is spent when Resend accepts the message and held while a send is unconfirmed."}
           </p>
         </div>
         <span className="pill">{quota.stamp_day}</span>
@@ -33,7 +33,7 @@ export function StampsCard({ state }: { state: DashboardState }) {
         {quota.unlimited ? (
           <div className="stamps-number">
             <b>Unlimited</b>
-            <span>{quota.used_today} sent today</span>
+            <span>{quota.used_today} used today</span>
           </div>
         ) : (
           <div className="stamps-number">
@@ -60,17 +60,17 @@ export function StampsCard({ state }: { state: DashboardState }) {
       <div className="chart-wrap">
         <div className="chart-label">
           <span>Sends per day</span>
-          <small>Last 14 stamp days, {totalRecent} sent</small>
+          <small>Last 14 stamp days, {totalRecent} sent or held</small>
         </div>
         <div
           className="chart"
           role="img"
-          aria-label={`Sends per day for the last 14 stamp days: ${chart.map((c) => `${c.day} ${c.sent}`).join(", ")}`}
+          aria-label={`Sends per day for the last 14 stamp days, counting sent and held sends: ${chart.map((c) => `${c.day} ${c.sent}`).join(", ")}`}
         >
           {chart.map((c) => {
             const height = c.sent === 0 ? 3 : Math.max(9, Math.round((c.sent / max) * 100));
             return (
-              <div className={`chart-col ${c.day === today ? "is-today" : ""}`} key={c.day} title={`${c.day}: ${c.sent} sent`}>
+              <div className={`chart-col ${c.day === today ? "is-today" : ""}`} key={c.day} title={`${c.day}: ${c.sent} sent or held`}>
                 <div className={`chart-bar ${c.sent > 0 ? "has-sends" : ""}`} style={{ height: `${height}%` }} />
               </div>
             );

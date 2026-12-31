@@ -62,6 +62,7 @@ Connected clients: each bearer token is a client. The token name appears in the 
 - The stamp day resets at 07:30 Europe/Berlin, every day, also across daylight saving changes. A day runs from 07:30 Berlin to 07:30 Berlin the next day.
 - When the pool is empty, `send_email` and `quota_left` return `no stamps left today, reset at 07:30 Berlin` so an agent stops retrying.
 - Only `sent` and `pending` (uncertain) sends count toward the pool. A refused or failed send does not.
+- The sends per day chart uses the same rule: it counts `sent` and `pending` (held) sends for each stamp day.
 - Accounts listed in `POSTBOX_OWNER_EMAILS` or `POSTBOX_OWNER_GITHUB_LOGINS` have unlimited sends with their own single Resend key.
 - Stamps are counted in Postgres from outbox rows. There is no separate counter to drift.
 
@@ -130,11 +131,11 @@ Requirements: Node.js 20 or newer, a Postgres database (Neon free plan works).
 ```bash
 cp .env.example .env.local
 # fill DATABASE_URL, AUTH_SECRET, POSTBOX_ENCRYPTION_KEY, and OAuth credentials
-npm install
+npm ci
 npm run dev
 ```
 
-The schema is created automatically on the first database call (`CREATE TABLE IF NOT EXISTS`). If OAuth variables are missing, the app still boots, the landing page and public pages work, and the sign in page explains what to add.
+`npm ci` installs the exact versions from `package-lock.json`, which is committed. The schema is created automatically on the first database call (`CREATE TABLE IF NOT EXISTS`). If OAuth variables are missing, the app still boots, the landing page and public pages work, and the sign in page explains what to add.
 
 ```bash
 npm run typecheck
@@ -190,11 +191,13 @@ npm test
 
 - `tests/stamps.test.ts`: Berlin stamp day, reset at 07:30 Berlin, DST change days, remaining time.
 - `tests/crypto.test.ts`: Resend key encryption round trip, tamper detection, AAD binding, key rotation failure, token hashing, IP hashing, idempotency key derivation.
-- `tests/postbox.test.ts`: allowlisted send through a fake Resend server, reject non-allowlisted, stamp counting and reset, idempotent retry, Resend idempotency header, failed and uncertain sends, allowlist add and remove, kill switch, key encryption and never returning the key, restricted key scope, rate limits, sign up cap, token scoping, export, owner unlimited sends, Obsidian mirror append (JSON and SSE), Obsidian failure does not break a send.
+- `tests/postbox.test.ts`: allowlisted send through a fake Resend server, reject non-allowlisted, stamp counting and reset, sends per day chart counts sent and pending sends and skips failed ones, idempotent retry, Resend idempotency header, failed and uncertain sends, allowlist add and remove, kill switch, key encryption and never returning the key, restricted key scope, rate limits, sign up cap, token scoping, export, owner unlimited sends, Obsidian mirror append (JSON and SSE), Obsidian failure does not break a send.
 - `tests/mcp.test.ts`: bearer auth, 401 and 429 behavior, initialize, tools/list, all five tools over JSON-RPC, batch requests, tool errors.
 - `tests/obsidian.test.ts`: append tool selection, parameter names, and the `brain` vault argument when the tool declares one.
 
 Tests use PGlite (Postgres in process) with the real schema and service code.
+
+The signed-in dashboard and connect page were also clicked through in a cloud browser against a seeded free account and a seeded owner account, with a local fake Resend server and a local fake Obsidian MCP server. The run covered every button at desktop width and the layout at 390px. Test sessions used Auth.js session tokens signed with the local secret; the app has no test login route.
 
 ## Project layout
 
@@ -222,6 +225,5 @@ Stack: Next.js 15 (App Router), React 19, Auth.js v5 (JWT sessions), Neon Postgr
 - Real OAuth sign in with production GitHub and Google credentials has not been exercised end to end yet. The owner needs to create both OAuth apps, add the four variables on Vercel and redeploy.
 - A real send through a real Resend key has not been tested from this repo. The send path is tested against a fake Resend server only. The owner should add his key in the dashboard and send to his own address first. Delivery to anyone else also needs a verified domain at Resend and a matching sender address.
 - The Obsidian mirror has been tested against a fake Obsidian MCP server (JSON and SSE), not against the owner's live Obsidian MCP address. The address must be reachable from Vercel over Streamable HTTP. If the live server names its append tool differently (no exact match and no append in the name), enabling the mirror fails with a clear message and `src/lib/obsidian.ts` needs that tool name added.
-- The signed-in dashboard and connect page have been typechecked and exercised over HTTP, not clicked through in a real browser. The public pages (landing, sign in, privacy, terms, abuse) were checked in a cloud browser at desktop and mobile widths with the Vercel production URL.
+- The signed-in dashboard and connect page were clicked through in a real cloud browser against seeded test accounts and local fake Resend and Obsidian servers (desktop and 390px). Sign in with real GitHub and Google credentials in a browser is still untested (see the first item). The public pages (landing, sign in, privacy, terms, abuse) were checked in a cloud browser at desktop and mobile widths with the Vercel production URL.
 - The Obsidian mirror address is not filtered by resolved IP (loopback and private ranges are allowed). It is owner only, so the risk is limited to the owner's own account. Add a private address block once the tunnel address is settled.
-- Commit a `package-lock.json` (`npm install`, then commit it) so installs use the lockfile. Vercel currently installs from the exact pinned versions in `package.json`.

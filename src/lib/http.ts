@@ -38,6 +38,15 @@ export function sameOrigin(req: Request): boolean {
   const proto = (req.headers.get("x-forwarded-proto") || new URL(req.url).protocol.replace(":", "")).split(",")[0].trim();
   const allowed = new Set<string>([new URL(req.url).origin]);
   if (host) allowed.add(`${proto}://${host.split(",")[0].trim()}`);
+  // A reverse proxy can change the scheme it forwards. Trust the canonical public origin too.
+  const publicUrl = process.env.POSTBOX_PUBLIC_URL;
+  if (publicUrl) {
+    try {
+      allowed.add(new URL(publicUrl).origin);
+    } catch {
+      // Ignore a malformed value. The request origin and host checks still apply.
+    }
+  }
   return allowed.has(origin);
 }
 

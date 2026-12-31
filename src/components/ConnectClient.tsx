@@ -42,7 +42,7 @@ export function ConnectClient({ initialTokens, defaultOrigin }: { initialTokens:
   const [error, setError] = useState<string | null>(null);
   const [newToken, setNewToken] = useState<string | null>(null);
   const [justCreated, setJustCreated] = useState<string | null>(null);
-  const activeCount = initialTokens.filter((t) => !t.revoked_at).length;
+  const [activeCount, setActiveCount] = useState(initialTokens.filter((t) => !t.revoked_at).length);
 
   const shownToken = newToken || "pbx_YOUR_TOKEN_HERE";
   const authorization = `Authorization: Bearer ${shownToken}`;
@@ -74,6 +74,7 @@ export function ConnectClient({ initialTokens, defaultOrigin }: { initialTokens:
       if (!res.ok || !data.token) throw new Error(data.error || "Could not create a token.");
       setNewToken(data.token);
       setJustCreated(data.record?.name || name);
+      setActiveCount((count) => count + 1);
     } catch (err) {
       setError((err as Error).message || "Could not create a token.");
     } finally {
